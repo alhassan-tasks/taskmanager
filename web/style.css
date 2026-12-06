@@ -444,6 +444,19 @@ h1,h2,h3{letter-spacing:0}
 }
 @media (prefers-reduced-motion:reduce){.card,.boot-ring{transition:none;animation:none}}
 
+
+/* stat tiles: full status-coloured frame */
+.stat{border:2px solid var(--st,#c9a24a);background-image:linear-gradient(180deg,var(--st-soft,#fffaf0),var(--st-soft2,#f8efd6));
+  box-shadow:0 1px 2px rgba(10,22,38,.05),0 8px 20px -6px var(--st-glow,rgba(201,162,74,.30))}
+.stat::before{display:none}
+.stat{--st:#c9a24a;--st-soft:#fffaf0;--st-soft2:#faf0d6;--st-glow:rgba(201,162,74,.30)}
+.stat.s-active{--st:#12b5a1;--st-soft:#e9fcf6;--st-soft2:#d3f7ec;--st-glow:rgba(18,181,161,.28)}
+.stat.s-late{--st:#c93a35;--st-soft:#fff6f5;--st-soft2:#fce8e6;--st-glow:rgba(201,58,53,.24)}
+.stat.s-done{--st:#1f7a4a;--st-soft:#f6fcf8;--st-soft2:#eaf8ef;--st-glow:rgba(31,122,74,.18)}
+.stat.s-active b{color:#0a8f80}
+.stat.s-done b{color:#1f7a4a}
+.stat:not(.s-active):not(.s-late):not(.s-done) b{color:#7a5a12}
+
 @media print{
   .topbar,.report-bar,.fab,.foot,.overlay,.toast{display:none !important}
   body{background:#fff}
