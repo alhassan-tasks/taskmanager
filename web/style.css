@@ -457,6 +457,18 @@ h1,h2,h3{letter-spacing:0}
 .stat.s-done b{color:#1f7a4a}
 .stat:not(.s-active):not(.s-late):not(.s-done) b{color:#7a5a12}
 
+
+/* stat tiles: solid fills, same family as the primary button */
+.stat{border:1px solid var(--fb);border-radius:10px;padding:10px 16px 11px;
+  background:linear-gradient(180deg,var(--f1) 0%,var(--f2) 100%);
+  box-shadow:0 1px 0 rgba(255,255,255,.22) inset,0 6px 14px var(--fg)}
+.stat{--f1:#ad8420;--f2:#8f6a12;--fb:#7f5d0e;--fg:rgba(143,106,18,.28)}
+.stat.s-active{--f1:#10a393;--f2:#0b8576;--fb:#09786a;--fg:rgba(11,133,118,.28)}
+.stat.s-late{--f1:#d03a3a;--f2:#b32424;--fb:#a01f1f;--fg:rgba(179,36,36,.28)}
+.stat.s-done{--f1:#1f9a63;--f2:#17794a;--fb:#136b41;--fg:rgba(18,110,70,.28)}
+.stat b,.stat.s-active b,.stat.s-done b,.stat.s-late b,.stat:not(.s-active):not(.s-late):not(.s-done) b{color:#fff;font-size:26px;font-weight:700}
+.stat span{color:#fff;font-weight:600;font-size:13px}
+
 @media print{
   .topbar,.report-bar,.fab,.foot,.overlay,.toast{display:none !important}
   body{background:#fff}
