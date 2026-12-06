@@ -509,6 +509,15 @@ body{background:
 .stat.s-done{--f1:#1ba83f;--f2:#118a33;--fb:#0d7a2b;--fg:rgba(17,138,51,.34)}
 .stat b,.stat.s-active b,.stat.s-done b,.stat.s-late b{color:#fff}
 
+
+@media (max-width:760px){
+  .stats{gap:6px}
+  .stat{padding:9px 8px 9px;min-width:0}
+  .stat b{font-size:22px}
+  .stat span{font-size:11px;white-space:nowrap;letter-spacing:0;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+}
+@media (max-width:350px){.stat span{font-size:10px}}
+
 @media print{
   .topbar,.report-bar,.fab,.foot,.overlay,.toast{display:none !important}
   body{background:#fff}
