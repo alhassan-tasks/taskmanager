@@ -469,6 +469,46 @@ h1,h2,h3{letter-spacing:0}
 .stat b,.stat.s-active b,.stat.s-done b,.stat.s-late b,.stat:not(.s-active):not(.s-late):not(.s-done) b{color:#fff;font-size:26px;font-weight:700}
 .stat span{color:#fff;font-weight:600;font-size:13px}
 
+
+/* ===== VIVID PALETTE ===== */
+:root{--gold:#d9a41a;--gold-2:#ffcc3d;--gold-soft:rgba(217,164,26,.45)}
+body{background:
+  radial-gradient(1100px 420px at 85% -80px,rgba(255,190,40,.16),transparent 70%),
+  radial-gradient(900px 520px at 5% 0,rgba(20,90,200,.12),transparent 70%),
+  linear-gradient(180deg,#eef3fb 0%,#e3ebf6 100%);background-attachment:fixed}
+.topbar{background:radial-gradient(700px 170px at 12% 0,rgba(255,190,40,.30),transparent 70%),
+  linear-gradient(180deg,#06204a 0%,#0a3270 100%)}
+.auth{background:radial-gradient(900px 500px at 50% -10%,#2060b0,transparent 70%),linear-gradient(160deg,#06204a 0%,#0a3270 55%,#0f4590 100%)}
+.boot{background:radial-gradient(800px 400px at 50% 0,#14468c,#06204a 70%)}
+.btn.primary,.fab{background:linear-gradient(180deg,#22b455 0%,#118a33 100%);border-color:#0d7a2b}
+.card.st-late{--st:#e01e1e;--st-soft:#fff2f1;--st-soft2:#ffd9d6;--st-glow:rgba(224,30,30,.32)}
+.card.st-active{--st:#00bfa5;--st-soft:#e2fff8;--st-soft2:#b9f6e8;--st-glow:rgba(0,191,165,.34)}
+.card.st-soon{--st:#6f8bb0;--st-soft:#f4f8fd;--st-soft2:#e6eef9;--st-glow:rgba(60,90,140,.18)}
+.st-late .badge{color:#c41212;border-color:#f5a6a2}
+.st-active .badge{color:#008a78;border-color:#5fe0cc}
+.hintline,.st-late .hintline{font-weight:700}
+/* done: solid vivid green, white text */
+.card.st-done{--st:#0f8a32;--st-glow:rgba(18,138,51,.38);border-color:#0d7a2b;
+  background-image:linear-gradient(180deg,#1ba83f 0%,#118a33 100%);color:#fff}
+.card.st-done .card-head h3,.card.st-done .emp,.card.st-done .dates,.card.st-done .meta,
+.card.st-done .detail-line,.card.st-done .hintline{color:#fff}
+.card.st-done .detail-line{opacity:.96}
+.card.st-done .dates::before{background:rgba(255,255,255,.4)}
+.card.st-done .card-head{border-image:linear-gradient(90deg,rgba(255,214,102,.95),rgba(255,214,102,.35) 45%,rgba(255,214,102,0) 80%) 1}
+.card.st-done .badge{background:#fff;color:#0d7a2b;border-color:#fff}
+.card.st-done .card-actions{border-top-color:rgba(255,255,255,.3)}
+.card.st-done .btn.link{color:#fff}
+.card.st-done .btn.link:hover{background:rgba(255,255,255,.16);color:#fff}
+.card.st-done .btn.link.danger{color:#ffe1de}
+.card.st-done .btn.undo{background:#fff;color:#0d7a2b;border-color:#fff}
+.card.st-done .carry-tag{background:#fff;color:#7a5a12}
+/* tiles */
+.stat{--f1:#d9a41a;--f2:#a97a06;--fb:#8f6804;--fg:rgba(169,122,6,.34)}
+.stat.s-active{--f1:#00bfa5;--f2:#008f7c;--fb:#007a6a;--fg:rgba(0,143,124,.34)}
+.stat.s-late{--f1:#e82a2a;--f2:#c01414;--fb:#a80f0f;--fg:rgba(192,20,20,.34)}
+.stat.s-done{--f1:#1ba83f;--f2:#118a33;--fb:#0d7a2b;--fg:rgba(17,138,51,.34)}
+.stat b,.stat.s-active b,.stat.s-done b,.stat.s-late b{color:#fff}
+
 @media print{
   .topbar,.report-bar,.fab,.foot,.overlay,.toast{display:none !important}
   body{background:#fff}
