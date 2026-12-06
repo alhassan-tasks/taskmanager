@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: task-manager
+    runtime: go
+    plan: free
+    region: frankfurt
+    buildCommand: go build -o app .
+    startCommand: ./app
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: COOKIE_SECURE
+        value: "1"

@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14304a">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2314304a'/%3E%3Cpath d='M9 17l5 5 9-11' fill='none' stroke='%236ee7a5' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<title>متابعة مهام الموظفين</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<section class="auth" id="view-setup" hidden>
+  <div class="auth-card">
+    <div class="auth-brand">
+      <div class="logo big" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+      </div>
+      <h1>متابعة مهام الموظفين</h1>
+      <p>أول مرة تفتح البرنامج. اعمل حساب المدير، وبعده تضيف الموظفين من جوه.</p>
+    </div>
+    <form id="setupForm" novalidate>
+      <div class="field">
+        <label for="sName">اسمك</label>
+        <input id="sName" autocomplete="name" placeholder="مثال: المهندس الحسن">
+      </div>
+      <div class="field">
+        <label for="sEmail">الإيميل</label>
+        <input id="sEmail" type="email" autocomplete="username" dir="ltr" placeholder="name@example.com">
+      </div>
+      <div class="field">
+        <label for="sPass">كلمة السر</label>
+        <input id="sPass" type="password" autocomplete="new-password" placeholder="8 حروف على الأقل">
+      </div>
+      <p class="form-error" id="setupError" hidden></p>
+      <button class="btn primary wide" type="submit">إنشاء الحساب والبدء</button>
+    </form>
+  </div>
+</section>
+
+<section class="auth" id="view-login" hidden>
+  <div class="auth-card">
+    <div class="auth-brand">
+      <div class="logo big" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+      </div>
+      <h1>متابعة مهام الموظفين</h1>
+      <p>سجّل دخولك عشان تشوف مهام النهاردة.</p>
+    </div>
+    <form id="loginForm" novalidate>
+      <div class="field">
+        <label for="lEmail">الإيميل</label>
+        <input id="lEmail" type="email" autocomplete="username" dir="ltr" placeholder="name@example.com">
+      </div>
+      <div class="field">
+        <label for="lPass">كلمة السر</label>
+        <input id="lPass" type="password" autocomplete="current-password" placeholder="كلمة السر">
+      </div>
+      <p class="form-error" id="loginError" hidden></p>
+      <button class="btn primary wide" type="submit">دخول</button>
+    </form>
+  </div>
+</section>
+
+<div id="view-app" hidden>
+  <header class="topbar">
+    <div class="wrap topbar-in">
+      <div class="brand">
+        <div class="logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+        </div>
+        <div class="brand-text">
+          <h1>متابعة مهام الموظفين</h1>
+          <p id="brandSub">كل يوم صفحة، واللي ما خلصش بينتقل لوحده لليوم اللي بعده.</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button id="btnNew" class="btn primary" hidden><span class="plus">+</span> مهمة جديدة</button>
+        <div class="user-menu">
+          <button id="btnUser" class="btn ghost-light" aria-haspopup="menu" aria-expanded="false">
+            <span class="avatar" id="userAvatar">م</span>
+            <span class="user-name" id="userName">—</span>
+            <span class="caret">▾</span>
+          </button>
+          <div class="menu" id="userMenu" hidden role="menu">
+            <div class="menu-head" id="menuHead"></div>
+            <button class="menu-item" id="btnReport" role="menuitem">تقرير الشهر</button>
+            <button class="menu-item" id="btnUsers" role="menuitem" hidden>الموظفين والحسابات</button>
+            <button class="menu-item" id="btnPassword" role="menuitem">تغيير كلمة السر</button>
+            <button class="menu-item danger" id="btnLogout" role="menuitem">تسجيل الخروج</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="daybar" id="daybar">
+      <button class="daynav" id="dayPrev" aria-label="اليوم السابق">
+        <span class="chev">›</span> السابق
+      </button>
+      <div class="daylabel">
+        <b id="dayName">—</b>
+        <span id="dayDate">—</span>
+        <span class="today-tag" id="todayTag" hidden>النهاردة</span>
+      </div>
+      <button class="daynav" id="dayNext" aria-label="اليوم التالي">
+        التالي <span class="chev">‹</span>
+      </button>
+      <button class="btn ghost sm" id="dayToday">روح للنهاردة</button>
+      <input type="date" id="dayPick" class="daypick" aria-label="اختار يوم">
+    </div>
+
+    <div class="stats" id="stats"></div>
+
+    <div class="toolbar">
+      <input id="search" class="search" type="search" placeholder="دوّر على مهمة أو تفاصيل…" aria-label="بحث">
+      <select id="empFilter" class="select" aria-label="فلتر الموظف"></select>
+      <div class="chips" id="chips" role="group" aria-label="فلتر الحالة">
+        <button class="chip is-on" data-status="">الكل</button>
+        <button class="chip" data-status="active">شغّالة</button>
+        <button class="chip" data-status="late">متأخرة</button>
+        <button class="chip" data-status="done">خلصت</button>
+      </div>
+    </div>
+
+    <div class="list-head">
+      <h2>مهام اليوم</h2>
+      <span id="listCount" class="list-count"></span>
+    </div>
+    <div id="list" class="list"></div>
+  </main>
+
+  <button id="fabNew" class="fab" aria-label="مهمة جديدة">+</button>
+
+  <footer class="wrap foot">
+    <span>البيانات محفوظة في قاعدة بيانات واحدة، وكل الأجهزة تشوف نفس المهام.</span>
+    <span id="syncNote" class="sync">آخر تحديث: —</span>
+  </footer>
+</div>
+
+<!-- ============ monthly report ============ -->
+<div id="view-report" hidden>
+  <header class="topbar">
+    <div class="wrap topbar-in">
+      <div class="brand">
+        <div class="logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+        </div>
+        <div class="brand-text">
+          <h1>تقرير الشهر</h1>
+          <p>كل المهام اللي كانت شغّالة في الشهر: اللي خلص واللي ما خلصش.</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button class="btn ghost-light" id="reportBack">رجوع للمهام</button>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="report-bar">
+      <input type="month" id="reportMonth" class="daypick">
+      <button class="btn ghost sm" id="reportCsv">تصدير CSV</button>
+      <button class="btn ghost sm" id="reportPrint">طباعة</button>
+    </div>
+    <div class="stats" id="reportStats"></div>
+    <div class="table-wrap">
+      <table class="report-table" id="reportTable">
+        <thead>
+          <tr>
+            <th>الموظف</th>
+            <th>المهمة</th>
+            <th>من</th>
+            <th>إلى</th>
+            <th>أضيفت يوم</th>
+            <th>الحالة</th>
+            <th>خلصت يوم</th>
+          </tr>
+        </thead>
+        <tbody id="reportBody"></tbody>
+      </table>
+    </div>
+    <p class="print-foot">تقرير مهام الموظفين — <span id="reportStamp"></span></p>
+  </main>
+</div>
+
+<!-- ============ task form ============ -->
+<div class="overlay" id="taskOverlay" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="taskModalTitle">
+    <div class="modal-head">
+      <h2 id="taskModalTitle">مهمة جديدة</h2>
+      <button class="x" id="taskClose" aria-label="إغلاق">×</button>
+    </div>
+    <form id="taskForm" novalidate>
+      <div class="field">
+        <label for="fAssignee">الموظف المسؤول</label>
+        <select id="fAssignee"></select>
+      </div>
+      <div class="field">
+        <label for="fTitle">اسم المهمة</label>
+        <input id="fTitle" autocomplete="off" placeholder="مثال: مراجعة ملف التصاريح">
+      </div>
+      <div class="row">
+        <div class="field">
+          <label for="fStart">تاريخ البداية</label>
+          <input id="fStart" type="date">
+        </div>
+        <div class="field">
+          <label for="fEnd">تاريخ النهاية</label>
+          <input id="fEnd" type="date">
+        </div>
+      </div>
+      <p class="hint" id="taskDayNote"></p>
+      <div class="field">
+        <label for="fDetails">تفاصيل المهمة <span class="opt">(اختياري)</span></label>
+        <textarea id="fDetails" rows="3" placeholder="اكتب المطلوب بالظبط…"></textarea>
+      </div>
+      <p class="form-error" id="taskError" hidden></p>
+      <div class="modal-actions">
+        <button type="button" class="btn ghost" id="taskCancel">إلغاء</button>
+        <button type="submit" class="btn primary" id="taskSave">حفظ المهمة</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ============ people / accounts ============ -->
+<div class="overlay" id="usersOverlay" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="usersTitle">
+    <div class="modal-head">
+      <h2 id="usersTitle">الموظفين والحسابات</h2>
+      <button class="x" id="usersClose" aria-label="إغلاق">×</button>
+    </div>
+    <div class="modal-body">
+      <div id="usersList" class="users-list"></div>
+      <h3 class="sub-head">إضافة حساب جديد</h3>
+      <form id="newUserForm" novalidate>
+        <div class="row">
+          <div class="field">
+            <label for="uName">الاسم</label>
+            <input id="uName" autocomplete="off" placeholder="اسم الموظف">
+          </div>
+          <div class="field">
+            <label for="uEmail">الإيميل</label>
+            <input id="uEmail" type="email" dir="ltr" autocomplete="off" placeholder="name@example.com">
+          </div>
+        </div>
+        <div class="row">
+          <div class="field">
+            <label for="uPass">كلمة السر المبدئية</label>
+            <input id="uPass" autocomplete="new-password" placeholder="8 حروف على الأقل">
+          </div>
+          <div class="field">
+            <label for="uRole">النوع</label>
+            <select id="uRole">
+              <option value="employee">موظف</option>
+              <option value="manager">مدير</option>
+            </select>
+          </div>
+        </div>
+        <p class="form-error" id="userError" hidden></p>
+        <p class="hint">ابعت للموظف الإيميل وكلمة السر، ويقدر يغيّرها بعد ما يدخل من "تغيير كلمة السر".</p>
+        <div class="modal-actions">
+          <button type="submit" class="btn primary">إضافة الحساب</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- ============ change my password ============ -->
+<div class="overlay" id="passOverlay" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="passTitle">
+    <div class="modal-head">
+      <h2 id="passTitle">تغيير كلمة السر</h2>
+      <button class="x" id="passClose" aria-label="إغلاق">×</button>
+    </div>
+    <form id="passForm" novalidate>
+      <div class="field">
+        <label for="pCurrent">كلمة السر الحالية</label>
+        <input id="pCurrent" type="password" autocomplete="current-password">
+      </div>
+      <div class="field">
+        <label for="pNew">كلمة السر الجديدة</label>
+        <input id="pNew" type="password" autocomplete="new-password" placeholder="8 حروف على الأقل">
+      </div>
+      <p class="form-error" id="passError" hidden></p>
+      <p class="form-ok" id="passOk" hidden>تم تغيير كلمة السر.</p>
+      <div class="modal-actions">
+        <button type="button" class="btn ghost" id="passCancel">إلغاء</button>
+        <button type="submit" class="btn primary">حفظ</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="/app.js"></script>
+</body>
+</html>

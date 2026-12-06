@@ -1,0 +1,281 @@
+package main
+
+import (
+	"database/sql"
+	"errors"
+	"time"
+
+	_ "github.com/jackc/pgx/v5/stdlib"
+)
+
+// pgStore is the shared database used when the app is hosted: one Postgres for
+// every device and every user.
+
+type pgStore struct {
+	db *sql.DB
+}
+
+const schemaSQL = `
+CREATE TABLE IF NOT EXISTS users (
+  id         TEXT PRIMARY KEY,
+  name       TEXT NOT NULL,
+  email      TEXT NOT NULL UNIQUE,
+  pass_hash  TEXT NOT NULL,
+  role       TEXT NOT NULL,
+  active     BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY,
+  user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS tasks (
+  id          TEXT PRIMARY KEY,
+  assignee_id TEXT NOT NULL,
+  assignee    TEXT NOT NULL,
+  title       TEXT NOT NULL,
+  details     TEXT NOT NULL DEFAULT '',
+  start_date  DATE NOT NULL,
+  end_date    DATE NOT NULL,
+  day         DATE NOT NULL DEFAULT CURRENT_DATE,
+  current_day DATE,
+  done        BOOLEAN NOT NULL DEFAULT FALSE,
+  done_day    DATE,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_by  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS tasks_assignee_idx ON tasks(assignee_id);
+CREATE INDEX IF NOT EXISTS sessions_user_idx ON sessions(user_id);
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS day DATE;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS current_day DATE;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS done_day DATE;
+UPDATE tasks SET day = created_at::date WHERE day IS NULL;
+UPDATE tasks SET current_day = GREATEST(day, COALESCE(done_day, day)) WHERE current_day IS NULL;
+`
+
+func newPGStore(dsn string) (*pgStore, error) {
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(8)
+	db.SetMaxIdleConns(4)
+	db.SetConnMaxLifetime(30 * time.Minute)
+	if err := db.Ping(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if _, err := db.Exec(schemaSQL); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return &pgStore{db: db}, nil
+}
+
+func (s *pgStore) Kind() string { return "postgres" }
+func (s *pgStore) Close() error { return s.db.Close() }
+
+func (s *pgStore) CountUsers() (int, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT count(*) FROM users`).Scan(&n)
+	return n, err
+}
+
+func (s *pgStore) CreateUser(u User, passHash string) error {
+	_, err := s.db.Exec(`INSERT INTO users (id,name,email,pass_hash,role,active,created_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+		u.ID, u.Name, u.Email, passHash, u.Role, u.Active, u.CreatedAt)
+	if err != nil && isUniqueViolation(err) {
+		return errEmailUse
+	}
+	return err
+}
+
+func (s *pgStore) UserByEmail(email string) (User, string, error) {
+	var u User
+	var hash string
+	err := s.db.QueryRow(`SELECT id,name,email,role,active,created_at,pass_hash FROM users WHERE email=$1`, email).
+		Scan(&u.ID, &u.Name, &u.Email, &u.Role, &u.Active, &u.CreatedAt, &hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return User{}, "", errNotFound
+	}
+	return u, hash, err
+}
+
+func (s *pgStore) UserByID(id string) (User, error) {
+	var u User
+	err := s.db.QueryRow(`SELECT id,name,email,role,active,created_at FROM users WHERE id=$1`, id).
+		Scan(&u.ID, &u.Name, &u.Email, &u.Role, &u.Active, &u.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return User{}, errNotFound
+	}
+	return u, err
+}
+
+func (s *pgStore) ListUsers() ([]User, error) {
+	rows, err := s.db.Query(`SELECT id,name,email,role,active,created_at FROM users ORDER BY created_at`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []User
+	for rows.Next() {
+		var u User
+		if err := rows.Scan(&u.ID, &u.Name, &u.Email, &u.Role, &u.Active, &u.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+func (s *pgStore) SetPassword(id, passHash string) error {
+	res, err := s.db.Exec(`UPDATE users SET pass_hash=$2 WHERE id=$1`, id, passHash)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return errNotFound
+	}
+	return nil
+}
+
+func (s *pgStore) SetActive(id string, active bool) error {
+	res, err := s.db.Exec(`UPDATE users SET active=$2 WHERE id=$1`, id, active)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return errNotFound
+	}
+	return nil
+}
+
+func (s *pgStore) CreateSession(sess Session) error {
+	_, err := s.db.Exec(`INSERT INTO sessions (token_hash,user_id,expires_at) VALUES ($1,$2,$3)`,
+		sess.TokenHash, sess.UserID, sess.ExpiresAt)
+	return err
+}
+
+func (s *pgStore) SessionUser(hash string, now time.Time) (User, error) {
+	var u User
+	err := s.db.QueryRow(`SELECT u.id,u.name,u.email,u.role,u.active,u.created_at
+		FROM sessions s JOIN users u ON u.id=s.user_id
+		WHERE s.token_hash=$1 AND s.expires_at > $2 AND u.active`, hash, now).
+		Scan(&u.ID, &u.Name, &u.Email, &u.Role, &u.Active, &u.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return User{}, errNotFound
+	}
+	return u, err
+}
+
+func (s *pgStore) DeleteSession(hash string) error {
+	_, err := s.db.Exec(`DELETE FROM sessions WHERE token_hash=$1`, hash)
+	return err
+}
+
+func (s *pgStore) PruneSessions(now time.Time) error {
+	_, err := s.db.Exec(`DELETE FROM sessions WHERE expires_at < $1`, now)
+	return err
+}
+
+const taskColumns = `id,assignee_id,assignee,title,details,
+	to_char(start_date,'YYYY-MM-DD'),to_char(end_date,'YYYY-MM-DD'),
+	to_char(day,'YYYY-MM-DD'),to_char(current_day,'YYYY-MM-DD'),COALESCE(to_char(done_day,'YYYY-MM-DD'),''),
+	done,created_at,updated_at,created_by`
+
+func scanTask(sc interface{ Scan(...any) error }) (Task, error) {
+	var t Task
+	err := sc.Scan(&t.ID, &t.AssigneeID, &t.Assignee, &t.Title, &t.Details,
+		&t.Start, &t.End, &t.Day, &t.CurrentDay, &t.DoneAt,
+		&t.Done, &t.CreatedAt, &t.UpdatedAt, &t.CreatedBy)
+	return t, err
+}
+
+func (s *pgStore) ListTasks() ([]Task, error) {
+	rows, err := s.db.Query(`SELECT ` + taskColumns + ` FROM tasks ORDER BY created_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Task
+	for rows.Next() {
+		t, err := scanTask(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+func (s *pgStore) CreateTask(t Task) (Task, error) {
+	err := s.db.QueryRow(`INSERT INTO tasks (id,assignee_id,assignee,title,details,start_date,end_date,day,current_day,done,created_at,updated_at,created_by)
+		VALUES ($1,$2,$3,$4,$5,$6::date,$7::date,$8::date,$9::date,$10,$11,$12,$13)
+		RETURNING `+taskColumns,
+		t.ID, t.AssigneeID, t.Assignee, t.Title, t.Details, t.Start, t.End,
+		t.Day, t.CurrentDay, t.Done, t.CreatedAt, t.UpdatedAt, t.CreatedBy).Scan(
+		&t.ID, &t.AssigneeID, &t.Assignee, &t.Title, &t.Details, &t.Start, &t.End,
+		&t.Day, &t.CurrentDay, &t.DoneAt, &t.Done, &t.CreatedAt, &t.UpdatedAt, &t.CreatedBy)
+	if err != nil {
+		return Task{}, err
+	}
+	return t, nil
+}
+
+func (s *pgStore) UpdateTask(in Task) (Task, error) {
+	row := s.db.QueryRow(`UPDATE tasks SET assignee_id=$2, assignee=$3, title=$4, details=$5,
+		start_date=$6::date, end_date=$7::date, updated_at=$8 WHERE id=$1 RETURNING `+taskColumns,
+		in.ID, in.AssigneeID, in.Assignee, in.Title, in.Details, in.Start, in.End, in.UpdatedAt)
+	t, err := scanTask(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Task{}, errNotFound
+	}
+	return t, err
+}
+
+func (s *pgStore) SetDone(id string, done bool, day string) (Task, error) {
+	row := s.db.QueryRow(`UPDATE tasks SET done=$2,
+		done_day = CASE WHEN $2::boolean THEN $3::date ELSE NULL END,
+		current_day = GREATEST(COALESCE(current_day, day), $3::date),
+		updated_at=now()
+		WHERE id=$1 RETURNING `+taskColumns, id, done, day)
+	t, err := scanTask(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Task{}, errNotFound
+	}
+	return t, err
+}
+
+func (s *pgStore) CarryOver(today string) (int, error) {
+	res, err := s.db.Exec(`UPDATE tasks SET current_day=$1::date, updated_at=now()
+		WHERE done = false AND current_day < $1::date`, today)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return int(n), nil
+}
+
+func (s *pgStore) DeleteTask(id string) error {
+	res, err := s.db.Exec(`DELETE FROM tasks WHERE id=$1`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return errNotFound
+	}
+	return nil
+}
+
+func isUniqueViolation(err error) bool {
+	type sqlStater interface{ SQLState() string }
+	var se sqlStater
+	if errors.As(err, &se) {
+		return se.SQLState() == "23505"
+	}
+	return false
+}

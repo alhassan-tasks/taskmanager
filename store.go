@@ -1,0 +1,127 @@
+package main
+
+// Data layer. Everything goes through Store, so the local JSON file used for
+// trying the app on a laptop and the Postgres database used when it is hosted
+// are interchangeable: no handler or page knows which one is behind it.
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+var (
+	errNotFound = errors.New("not found")
+	errEmailUse = errors.New("email already used")
+)
+
+const (
+	RoleManager  = "manager"
+	RoleEmployee = "employee"
+)
+
+type User struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Email     string    `json:"email"`
+	Role      string    `json:"role"`
+	Active    bool      `json:"active"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+type Task struct {
+	ID         string    `json:"id"`
+	AssigneeID string    `json:"assigneeId"`
+	Assignee   string    `json:"assignee"`
+	Title      string    `json:"title"`
+	Details    string    `json:"details"`
+	Start      string    `json:"start"` // YYYY-MM-DD, the due window he sets
+	End        string    `json:"end"`   // YYYY-MM-DD
+	Day        string    `json:"day"`        // the day page the task was added on
+	CurrentDay string    `json:"currentDay"` // last day it is present (moves with carry-over)
+	Done       bool      `json:"done"`
+	DoneAt     string    `json:"doneAt,omitempty"` // the day it was completed
+	CreatedAt  time.Time `json:"createdAt"`
+	UpdatedAt  time.Time `json:"updatedAt"`
+	CreatedBy  string    `json:"createdBy"`
+}
+
+// OnDay reports whether the task belongs to day d: it was added on or before d
+// and it had not been finished or carried past d.
+func (t Task) OnDay(d string) bool { return t.Day <= d && d <= t.CurrentDay }
+
+type Session struct {
+	TokenHash string
+	UserID    string
+	ExpiresAt time.Time
+}
+
+type Store interface {
+	Kind() string
+	Close() error
+
+	CountUsers() (int, error)
+	CreateUser(u User, passHash string) error
+	UserByEmail(email string) (User, string, error) // user, password hash
+	UserByID(id string) (User, error)
+	ListUsers() ([]User, error)
+	SetPassword(id, passHash string) error
+	SetActive(id string, active bool) error
+
+	CreateSession(s Session) error
+	SessionUser(tokenHash string, now time.Time) (User, error)
+	DeleteSession(tokenHash string) error
+	PruneSessions(now time.Time) error
+
+	ListTasks() ([]Task, error)
+	CreateTask(t Task) (Task, error)
+	UpdateTask(t Task) (Task, error)
+	SetDone(id string, done bool, day string) (Task, error)
+	DeleteTask(id string) error
+	// CarryOver moves every unfinished task that is behind up to today and
+	// returns how many moved. It runs on every page load, so a day nobody
+	// opened is caught up on the next visit.
+	CarryOver(today string) (int, error)
+}
+
+func newID() string {
+	b := make([]byte, 8)
+	if _, err := rand.Read(b); err != nil {
+		return fmt.Sprintf("%d", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(b)
+}
+
+func normalizeEmail(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
+
+func cleanTask(t *Task) {
+	t.Title = strings.TrimSpace(t.Title)
+	t.Details = strings.TrimSpace(t.Details)
+	t.Start = strings.TrimSpace(t.Start)
+	t.End = strings.TrimSpace(t.End)
+}
+
+func validateTask(t *Task) string {
+	if t.AssigneeID == "" {
+		return "اختار الموظف المسؤول عن المهمة"
+	}
+	if t.Title == "" {
+		return "اسم المهمة مطلوب"
+	}
+	if t.Start == "" || t.End == "" {
+		return "تاريخ البداية وتاريخ النهاية مطلوبين"
+	}
+	if _, err := time.Parse("2006-01-02", t.Start); err != nil {
+		return "تاريخ البداية مش صحيح"
+	}
+	if _, err := time.Parse("2006-01-02", t.End); err != nil {
+		return "تاريخ النهاية مش صحيح"
+	}
+	if t.End < t.Start {
+		return "تاريخ النهاية لازم يكون بعد تاريخ البداية"
+	}
+	return ""
+}

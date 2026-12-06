@@ -1,0 +1,667 @@
+'use strict';
+
+const MONTHS = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+const WEEKDAYS = ['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'];
+
+let S = { me: null, users: [], tasks: [], day: '', today: '', isManager: false };
+let F = { q: '', emp: '', status: '' };
+let editingTaskId = null;
+let lastStateJSON = '';
+let pollTimer = null;
+let reportRows = [];
+let reportMonth = '';
+
+const $ = (id) => document.getElementById(id);
+
+/* ------------------------------ dates ------------------------------ */
+function pad(n) { return String(n).padStart(2, '0'); }
+function isoOf(d) { return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
+function todayLocal() { return S.today || isoOf(new Date()); }
+function utc(s) { const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d); }
+function days(a, b) { return Math.round((utc(b) - utc(a)) / 86400000); }
+function addDays(s, n) {
+  const [y, m, d] = s.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d + n));
+  return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`;
+}
+function fmtDate(s) {
+  if (!s) return '';
+  const [y, m, d] = s.split('-').map(Number);
+  return `${d} ${MONTHS[m - 1]} ${y}`;
+}
+function fmtShort(s) {
+  if (!s) return '';
+  const [y, m, d] = s.split('-').map(Number);
+  return `${d} ${MONTHS[m - 1]}`;
+}
+function weekdayOf(s) {
+  const [y, m, d] = s.split('-').map(Number);
+  return WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+}
+function dayWord(n) {
+  if (n === 1) return 'يوم';
+  if (n === 2) return 'يومين';
+  if (n >= 3 && n <= 10) return 'أيام';
+  return 'يوم';
+}
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function rangeText(t) {
+  const [y1, m1, d1] = t.start.split('-').map(Number);
+  const [y2, m2, d2] = t.end.split('-').map(Number);
+  if (y1 === y2) return `${d1} ${MONTHS[m1 - 1]} ← ${d2} ${MONTHS[m2 - 1]} ${y2}`;
+  return `${d1} ${MONTHS[m1 - 1]} ${y1} ← ${d2} ${MONTHS[m2 - 1]} ${y2}`;
+}
+
+/* ------------------------------ status ------------------------------ */
+function statusOf(t) {
+  if (t.done) return 'done';
+  const today = todayLocal();
+  if (today > t.end) return 'late';
+  if (today < t.start) return 'soon';
+  return 'active';
+}
+function statusText(t) {
+  const st = statusOf(t);
+  if (st === 'done') return 'خلصت';
+  if (st === 'late') return 'متأخرة';
+  if (st === 'soon') return 'لسه ما بدأتش';
+  return 'شغّالة';
+}
+function hintText(t) {
+  const st = statusOf(t);
+  const today = todayLocal();
+  if (st === 'done') {
+    if (!t.doneAt) return 'خلصت';
+    const lateBy = days(t.end, t.doneAt);
+    const extra = lateBy > 0 ? ` (خلصت متأخرة ${lateBy} ${dayWord(lateBy)})` : '';
+    return `خلصت في ${fmtDate(t.doneAt)}${extra}`;
+  }
+  if (st === 'late') {
+    const n = days(t.end, today);
+    return `فات آخر ميعاد بـ ${n} ${dayWord(n)} ولسه ما خلصتش`;
+  }
+  if (st === 'soon') return `هتبدأ ${fmtDate(t.start)}`;
+  const left = days(today, t.end);
+  if (left === 0) return 'آخر يوم النهاردة';
+  return `باقي ${left} ${dayWord(left)} على آخر ميعاد`;
+}
+
+/* ------------------------------ api ------------------------------ */
+async function api(method, url, body) {
+  let res;
+  try {
+    res = await fetch(url, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+  } catch (e) {
+    throw new Error('مفيش اتصال بالسيرفر، اتأكد من النت وجرّب تاني');
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.error || 'حصلت مشكلة، جرّب تاني');
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+function toast(msg) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.hidden = false;
+  clearTimeout(el._t);
+  el._t = setTimeout(() => { el.hidden = true; }, 3200);
+}
+
+/* ------------------------------ views ------------------------------ */
+function show(id) {
+  ['view-setup', 'view-login', 'view-app', 'view-report'].forEach((v) => { $(v).hidden = v !== id; });
+}
+
+async function boot() {
+  try {
+    const me = await api('GET', '/api/me');
+    if (me.needsSetup) { show('view-setup'); return; }
+    if (me.user) { S.me = me.user; show('view-app'); await loadState(true); startPolling(); return; }
+    show('view-login');
+  } catch (e) {
+    show('view-login');
+    toast(e.message);
+  }
+}
+
+function afterLogin(user) {
+  S.me = user;
+  show('view-app');
+  loadState(true);
+  startPolling();
+}
+
+async function loadState(force) {
+  let data;
+  try {
+    const q = S.day ? `?day=${S.day}` : '';
+    data = await api('GET', '/api/state' + q);
+  } catch (e) {
+    if (e.status === 401) { stopPolling(); show('view-login'); return; }
+    $('syncNote').textContent = 'مفيش اتصال، بحاول تاني…';
+    return;
+  }
+  const json = JSON.stringify(data);
+  if (!force && json === lastStateJSON) { $('syncNote').textContent = 'آخر تحديث: ' + nowClock(); return; }
+  lastStateJSON = json;
+  S.me = data.me;
+  S.users = data.users || [];
+  S.tasks = data.tasks || [];
+  S.day = data.day;
+  S.today = data.today;
+  S.isManager = !!data.isManager;
+  render();
+  $('syncNote').textContent = 'آخر تحديث: ' + nowClock();
+}
+
+function nowClock() {
+  const d = new Date();
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function startPolling() {
+  stopPolling();
+  pollTimer = setInterval(() => {
+    if (document.visibilityState === 'visible' && !$('view-app').hidden) loadState(false);
+  }, 12000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && !$('view-app').hidden) loadState(false);
+  });
+}
+function stopPolling() {
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = null;
+}
+
+/* ------------------------------ render ------------------------------ */
+function activeUsers() { return S.users.filter((u) => u.active); }
+
+function renderDayBar() {
+  $('dayName').textContent = weekdayOf(S.day);
+  $('dayDate').textContent = fmtDate(S.day);
+  $('todayTag').hidden = S.day !== S.today;
+  $('dayPick').value = S.day;
+  $('dayNext').disabled = false;
+}
+
+function visibleTasks() {
+  const q = F.q.trim().toLowerCase();
+  const list = S.tasks.filter((t) => {
+    if (F.emp && t.assigneeId !== F.emp) return false;
+    if (F.status && statusOf(t) !== F.status) return false;
+    if (q) {
+      const hay = `${t.title} ${t.assignee} ${t.details}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  const rank = { late: 0, active: 1, soon: 2, done: 3 };
+  list.sort((a, b) => {
+    const ra = rank[statusOf(a)], rb = rank[statusOf(b)];
+    if (ra !== rb) return ra - rb;
+    if (ra === 0 || ra === 1) return a.end < b.end ? -1 : a.end > b.end ? 1 : 0;
+    if (ra === 2) return a.start < b.start ? -1 : a.start > b.start ? 1 : 0;
+    return (b.doneAt || '') < (a.doneAt || '') ? -1 : 1;
+  });
+  return list;
+}
+
+function render() {
+  $('userName').textContent = S.me.name;
+  $('userAvatar').textContent = (S.me.name || '؟').trim().charAt(0);
+  $('menuHead').innerHTML = `<b>${esc(S.me.name)}</b>${esc(S.me.email || '')} · ${S.isManager ? 'مدير' : 'موظف'}`;
+  $('btnNew').hidden = !S.isManager;
+  $('btnUsers').hidden = !S.isManager;
+
+  renderDayBar();
+
+  const c = { active: 0, late: 0, done: 0, soon: 0, carried: 0 };
+  S.tasks.forEach((t) => {
+    c[statusOf(t)]++;
+    if (t.day < S.day && !t.done) c.carried++;
+  });
+  const box = (cls, num, label) => `<div class="stat ${cls}"><b>${num}</b><span>${label}</span></div>`;
+  $('stats').innerHTML =
+    box('', S.tasks.length, 'مهام اليوم') +
+    box('s-active', c.active + c.soon, 'شغّالة') +
+    box('s-late', c.late, 'متأخرة') +
+    box('s-done', c.done, 'خلصت');
+
+  const sel = $('empFilter');
+  const names = activeUsers();
+  sel.innerHTML = `<option value="">كل الموظفين</option>` +
+    names.map((u) => `<option value="${esc(u.id)}"${u.id === F.emp ? ' selected' : ''}>${esc(u.name)}</option>`).join('');
+
+  renderList();
+}
+
+function renderList() {
+  const list = visibleTasks();
+  const box = $('list');
+  $('listCount').textContent = S.tasks.length
+    ? (list.length === S.tasks.length ? `${S.tasks.length} مهمة` : `${list.length} من ${S.tasks.length} مهمة`)
+    : '';
+  if (!S.tasks.length) {
+    box.innerHTML = `<div class="empty">
+      <h3>مفيش مهام في اليوم ده</h3>
+      <p>${S.isManager ? 'اضغط "مهمة جديدة" وزوّد مهمة لليوم ده.' : 'المدير لسه ما ضافش مهام لليوم ده.'}</p>
+      ${S.isManager ? '<button class="btn primary" onclick="openTask()">+ مهمة جديدة</button>' : ''}
+    </div>`;
+    return;
+  }
+  if (!list.length) {
+    box.innerHTML = `<div class="empty"><h3>مفيش نتايج</h3><p>غيّر الفلتر أو البحث.</p></div>`;
+    return;
+  }
+  box.innerHTML = list.map((t) => {
+    const st = statusOf(t);
+    const mine = t.assigneeId === S.me.id;
+    const canDone = S.isManager || mine;
+    const carriedDays = t.day < S.day ? days(t.day, S.day) : 0;
+    const movedOn = S.day < t.currentDay;
+    const details = t.details
+      ? `<p class="detail-line">${esc(t.details)}</p>`
+      : `<p class="detail-line empty">مفيش تفاصيل مكتوبة</p>`;
+
+    let tags = '';
+    if (carriedDays > 0) {
+      tags += `<span class="carry-tag">مُرحّلة من ${fmtShort(t.day)} · ${carriedDays} ${dayWord(carriedDays)}</span>`;
+    }
+    if (movedOn) {
+      tags += `<span class="carry-tag next">انتقلت لليوم اللي بعده</span>`;
+    }
+
+    let actions = '';
+    if (canDone && !movedOn) {
+      actions += t.done
+        ? `<button class="btn undo sm" data-act="undone" data-id="${t.id}">تراجع</button>`
+        : `<button class="btn ok sm" data-act="done" data-id="${t.id}">تم التنفيذ</button>`;
+    }
+    if (S.isManager) {
+      if (!t.done && !movedOn) {
+        actions += `<button class="btn ghost sm" data-act="plusday" data-id="${t.id}" title="أجّل المهمة يوم">+ يوم</button>`;
+      }
+      actions += `<button class="btn link sm" data-act="edit" data-id="${t.id}">تعديل</button>`;
+      actions += `<button class="btn link danger sm" data-act="del" data-id="${t.id}">حذف</button>`;
+    }
+
+    return `<article class="card st-${st}">
+      <div class="card-body">
+        <div class="card-head">
+          <h3>${esc(t.title)}</h3>
+          <span class="badge">${statusText(t)}</span>
+          ${tags}
+        </div>
+        <div class="meta">
+          <span class="emp"><i class="avatar">${esc((t.assignee || '؟').trim().charAt(0))}</i>${esc(t.assignee)}</span>
+          <span class="dates">${rangeText(t)}</span>
+        </div>
+        ${details}
+        <p class="hintline">${esc(hintText(t))}</p>
+      </div>
+      ${actions ? `<div class="card-actions">${actions}</div>` : ''}
+    </article>`;
+  }).join('');
+}
+
+/* ------------------------------ task form ------------------------------ */
+function openTask(task) {
+  if (!S.isManager) return;
+  editingTaskId = task ? task.id : null;
+  $('taskModalTitle').textContent = task ? 'تعديل المهمة' : 'مهمة جديدة';
+  $('taskSave').textContent = task ? 'حفظ التعديل' : 'حفظ المهمة';
+  $('taskError').hidden = true;
+
+  const opts = activeUsers();
+  $('fAssignee').innerHTML = opts.map((u) =>
+    `<option value="${esc(u.id)}">${esc(u.name)}${u.role === 'manager' ? ' (مدير)' : ''}</option>`).join('');
+  const firstEmployee = opts.find((u) => u.role !== 'manager');
+  if (task) $('fAssignee').value = task.assigneeId;
+  else if (F.emp) $('fAssignee').value = F.emp;
+  else if (firstEmployee) $('fAssignee').value = firstEmployee.id;
+
+  $('fTitle').value = task ? task.title : '';
+  $('fStart').value = task ? task.start : S.day;
+  $('fEnd').value = task ? task.end : addDays(S.day, 7);
+  $('fDetails').value = task ? task.details : '';
+  $('taskDayNote').textContent = task
+    ? `المهمة مضافة على يوم ${fmtDate(task.day)}${task.day < S.day ? '، ومرحّلة لحد اليوم اللي انت فيه' : ''}.`
+    : `المهمة هتتضاف على صفحة ${fmtDate(S.day)}.`;
+  $('taskOverlay').hidden = false;
+  setTimeout(() => $('fTitle').focus(), 30);
+}
+function closeTask() { $('taskOverlay').hidden = true; editingTaskId = null; }
+
+function taskError(msg) {
+  const el = $('taskError');
+  el.textContent = msg;
+  el.hidden = false;
+}
+
+async function submitTask(e) {
+  e.preventDefault();
+  const body = {
+    assigneeId: $('fAssignee').value,
+    title: $('fTitle').value.trim(),
+    start: $('fStart').value,
+    end: $('fEnd').value,
+    details: $('fDetails').value.trim(),
+    day: S.day,
+  };
+  if (!body.assigneeId) return taskError('اختار الموظف المسؤول');
+  if (!body.title) return taskError('اكتب اسم المهمة');
+  if (!body.start || !body.end) return taskError('حدّد تاريخ البداية وتاريخ النهاية');
+  if (body.end < body.start) return taskError('تاريخ النهاية لازم يكون بعد تاريخ البداية');
+  try {
+    if (editingTaskId) await api('PUT', `/api/tasks/${editingTaskId}`, body);
+    else await api('POST', '/api/tasks', body);
+    closeTask();
+    await loadState(true);
+    toast(editingTaskId ? 'تم حفظ التعديل' : 'تمت إضافة المهمة');
+  } catch (err) {
+    taskError(err.message);
+  }
+}
+
+/* ------------------------------ people ------------------------------ */
+function openUsers() {
+  if (!S.isManager) return;
+  renderUsers();
+  $('usersOverlay').hidden = false;
+}
+function closeUsers() { $('usersOverlay').hidden = true; }
+
+function renderUsers() {
+  const box = $('usersList');
+  if (!S.users.length) { box.innerHTML = '<p class="hint">مفيش حسابات.</p>'; return; }
+  box.innerHTML = S.users.map((u) => {
+    const isMe = u.id === S.me.id;
+    return `<div class="user-row">
+      <div class="user-main">
+        <div class="ur-name">
+          <b>${esc(u.name)}${isMe ? ' (انت)' : ''}</b>
+          <span class="tag ${u.role === 'manager' ? 'manager' : 'employee'}">${u.role === 'manager' ? 'مدير' : 'موظف'}</span>
+          ${u.active ? '' : '<span class="tag off">موقوف</span>'}
+        </div>
+        <div class="ur-mail">${esc(u.email || '')}</div>
+      </div>
+      <div class="user-actions">
+        <button class="btn ghost" data-uact="pass" data-id="${u.id}">كلمة سر جديدة</button>
+        ${isMe ? '' : `<button class="btn ${u.active ? 'del' : 'ok'}" data-uact="active" data-id="${u.id}" data-active="${u.active ? '1' : '0'}">${u.active ? 'إيقاف' : 'تشغيل'}</button>`}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+async function userAction(btn) {
+  const id = btn.dataset.id;
+  const u = S.users.find((x) => x.id === id);
+  if (!u) return;
+  if (btn.dataset.uact === 'pass') {
+    const pw = prompt(`كلمة سر جديدة لـ ${u.name} (8 حروف على الأقل):`);
+    if (!pw) return;
+    try {
+      await api('POST', `/api/users/${id}/password`, { password: pw });
+      toast('تم تغيير كلمة السر. ابعت الجديدة للموظف.');
+    } catch (e) { toast(e.message); }
+    return;
+  }
+  const makeActive = btn.dataset.active !== '1';
+  if (!makeActive && !confirm(`توقف حساب ${u.name}؟ مش هيقدر يدخل تاني.`)) return;
+  try {
+    await api('POST', `/api/users/${id}/active`, { active: makeActive });
+    await loadState(true);
+    renderUsers();
+    toast(makeActive ? 'تم تشغيل الحساب' : 'تم إيقاف الحساب');
+  } catch (e) { toast(e.message); }
+}
+
+async function submitUser(e) {
+  e.preventDefault();
+  const body = {
+    name: $('uName').value.trim(),
+    email: $('uEmail').value.trim(),
+    password: $('uPass').value,
+    role: $('uRole').value,
+  };
+  const errEl = $('userError');
+  errEl.hidden = true;
+  if (!body.name || !body.email || body.password.length < 8) {
+    errEl.textContent = 'اكتب الاسم والإيميل وكلمة سر 8 حروف على الأقل';
+    errEl.hidden = false;
+    return;
+  }
+  try {
+    await api('POST', '/api/users', body);
+    $('uName').value = ''; $('uEmail').value = ''; $('uPass').value = ''; $('uRole').value = 'employee';
+    await loadState(true);
+    renderUsers();
+    toast('تمت إضافة الحساب');
+  } catch (err) {
+    errEl.textContent = err.message;
+    errEl.hidden = false;
+  }
+}
+
+/* ------------------------------ monthly report ------------------------------ */
+async function openReport() {
+  reportMonth = reportMonth || (S.today || todayLocal()).slice(0, 7);
+  $('reportMonth').value = reportMonth;
+  show('view-report');
+  await loadReport();
+}
+
+async function loadReport() {
+  reportMonth = $('reportMonth').value || reportMonth;
+  let data;
+  try {
+    data = await api('GET', `/api/report?month=${encodeURIComponent(reportMonth)}`);
+  } catch (e) {
+    toast(e.message);
+    return;
+  }
+  reportRows = data.tasks || [];
+  const done = reportRows.filter((t) => t.done);
+  const notDone = reportRows.filter((t) => !t.done);
+  const late = reportRows.filter((t) => statusOf(t) === 'late');
+  const box = (cls, num, label) => `<div class="stat ${cls}"><b>${num}</b><span>${label}</span></div>`;
+  $('reportStats').innerHTML =
+    box('', reportRows.length, 'كل المهام') +
+    box('s-done', done.length, 'خلصت') +
+    box('s-late', late.length, 'متأخرة') +
+    box('s-active', notDone.length, 'لسه ما خلصتش');
+
+  $('reportBody').innerHTML = reportRows.map((t) => {
+    const st = statusOf(t);
+    return `<tr>
+      <td>${esc(t.assignee)}</td>
+      <td>${esc(t.title)}</td>
+      <td class="num">${fmtDate(t.start)}</td>
+      <td class="num">${fmtDate(t.end)}</td>
+      <td class="num">${fmtDate(t.day)}</td>
+      <td><span class="badge b-${st}">${statusText(t)}</span></td>
+      <td class="num">${t.doneAt ? fmtDate(t.doneAt) : '—'}</td>
+    </tr>`;
+  }).join('') || `<tr><td colspan="7" class="muted">مفيش مهام في الشهر ده.</td></tr>`;
+
+  const [y, m] = reportMonth.split('-');
+  $('reportStamp').textContent = `${MONTHS[Number(m) - 1]} ${y}`;
+}
+
+function exportCsv() {
+  if (!reportRows.length) { toast('مفيش بيانات تتصدّر'); return; }
+  const head = ['الموظف', 'المهمة', 'التفاصيل', 'من', 'إلى', 'أضيفت يوم', 'الحالة', 'خلصت يوم'];
+  const lines = [head.join(',')];
+  reportRows.forEach((t) => {
+    const cells = [
+      t.assignee, t.title, t.details || '', t.start, t.end, t.day,
+      statusText(t), t.doneAt || '',
+    ].map((c) => `"${String(c).replace(/"/g, '""')}"`);
+    lines.push(cells.join(','));
+  });
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `tasks-${reportMonth}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+/* ------------------------------ wiring ------------------------------ */
+document.addEventListener('DOMContentLoaded', () => {
+  $('setupForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = $('setupError');
+    errEl.hidden = true;
+    try {
+      const r = await api('POST', '/api/setup', {
+        name: $('sName').value.trim(),
+        email: $('sEmail').value.trim(),
+        password: $('sPass').value,
+      });
+      afterLogin(r.user);
+    } catch (err) { errEl.textContent = err.message; errEl.hidden = false; }
+  });
+
+  $('loginForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = $('loginError');
+    errEl.hidden = true;
+    try {
+      const r = await api('POST', '/api/login', {
+        email: $('lEmail').value.trim(),
+        password: $('lPass').value,
+      });
+      afterLogin(r.user);
+    } catch (err) { errEl.textContent = err.message; errEl.hidden = false; }
+  });
+
+  $('btnNew').addEventListener('click', () => openTask(null));
+  $('fabNew').addEventListener('click', () => openTask(null));
+  $('taskClose').addEventListener('click', closeTask);
+  $('taskCancel').addEventListener('click', closeTask);
+  $('taskForm').addEventListener('submit', submitTask);
+  $('taskOverlay').addEventListener('click', (e) => { if (e.target === $('taskOverlay')) closeTask(); });
+
+  // day navigation
+  $('dayPrev').addEventListener('click', async () => { S.day = addDays(S.day, -1); await loadState(true); });
+  $('dayNext').addEventListener('click', async () => { S.day = addDays(S.day, 1); await loadState(true); });
+  $('dayToday').addEventListener('click', async () => { S.day = S.today; await loadState(true); });
+  $('dayPick').addEventListener('change', async (e) => {
+    if (e.target.value) { S.day = e.target.value; await loadState(true); }
+  });
+
+  $('list').addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-act]');
+    if (!b) return;
+    const id = b.dataset.id;
+    const t = S.tasks.find((x) => x.id === id);
+    if (!t) return;
+    try {
+      if (b.dataset.act === 'done' || b.dataset.act === 'undone') {
+        await api('POST', `/api/tasks/${id}/done`, { done: b.dataset.act === 'done' });
+        await loadState(true);
+      } else if (b.dataset.act === 'plusday') {
+        await api('PUT', `/api/tasks/${id}`, {
+          assigneeId: t.assigneeId, title: t.title, details: t.details,
+          start: t.start, end: addDays(t.end, 1), day: t.day,
+        });
+        await loadState(true);
+        toast(`اتأجلت ليوم ${fmtDate(addDays(t.end, 1))}`);
+      } else if (b.dataset.act === 'edit') {
+        openTask(t);
+      } else if (b.dataset.act === 'del') {
+        if (!confirm(`تحذف مهمة "${t.title}"؟`)) return;
+        await api('DELETE', `/api/tasks/${id}`);
+        await loadState(true);
+        toast('تم حذف المهمة');
+      }
+    } catch (err) { toast(err.message); }
+  });
+
+  $('empFilter').addEventListener('change', (e) => { F.emp = e.target.value; renderList(); });
+  $('search').addEventListener('input', (e) => { F.q = e.target.value; renderList(); });
+  $('chips').addEventListener('click', (e) => {
+    const c = e.target.closest('.chip');
+    if (!c) return;
+    F.status = c.dataset.status;
+    [...$('chips').children].forEach((x) => x.classList.toggle('is-on', x === c));
+    renderList();
+  });
+
+  // report
+  $('btnReport').addEventListener('click', openReport);
+  $('reportBack').addEventListener('click', () => { show('view-app'); loadState(true); });
+  $('reportMonth').addEventListener('change', loadReport);
+  $('reportCsv').addEventListener('click', exportCsv);
+  $('reportPrint').addEventListener('click', () => window.print());
+
+  // user menu
+  $('btnUser').addEventListener('click', (e) => {
+    e.stopPropagation();
+    const m = $('userMenu');
+    m.hidden = !m.hidden;
+    $('btnUser').setAttribute('aria-expanded', String(!m.hidden));
+  });
+  document.addEventListener('click', () => { $('userMenu').hidden = true; });
+
+  $('btnUsers').addEventListener('click', openUsers);
+  $('usersClose').addEventListener('click', closeUsers);
+  $('usersOverlay').addEventListener('click', (e) => { if (e.target === $('usersOverlay')) closeUsers(); });
+  $('usersList').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-uact]');
+    if (b) userAction(b);
+  });
+  $('newUserForm').addEventListener('submit', submitUser);
+
+  $('btnPassword').addEventListener('click', () => {
+    $('passError').hidden = true; $('passOk').hidden = true;
+    $('pCurrent').value = ''; $('pNew').value = '';
+    $('passOverlay').hidden = false;
+  });
+  $('passClose').addEventListener('click', () => { $('passOverlay').hidden = true; });
+  $('passCancel').addEventListener('click', () => { $('passOverlay').hidden = true; });
+  $('passOverlay').addEventListener('click', (e) => { if (e.target === $('passOverlay')) $('passOverlay').hidden = true; });
+  $('passForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('passError').hidden = true; $('passOk').hidden = true;
+    try {
+      await api('POST', '/api/me/password', { current: $('pCurrent').value, new: $('pNew').value });
+      $('passOk').hidden = false;
+      $('pCurrent').value = ''; $('pNew').value = '';
+    } catch (err) {
+      $('passError').textContent = err.message;
+      $('passError').hidden = false;
+    }
+  });
+
+  $('btnLogout').addEventListener('click', async () => {
+    try { await api('POST', '/api/logout'); } catch (e) { /* ignore */ }
+    stopPolling();
+    S = { me: null, users: [], tasks: [], day: '', today: '', isManager: false };
+    lastStateJSON = '';
+    $('lPass').value = '';
+    show('view-login');
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    ['taskOverlay', 'usersOverlay', 'passOverlay'].forEach((id) => { if (!$(id).hidden) $(id).hidden = true; });
+    $('userMenu').hidden = true;
+  });
+
+  boot();
+});

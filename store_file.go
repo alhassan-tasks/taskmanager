@@ -1,0 +1,270 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+)
+
+// fileStore keeps everything in one JSON file. It is what runs when no
+// DATABASE_URL is set: trying the app on a laptop, or a single small server
+// with a persistent disk. Same interface as the Postgres store.
+
+type fileUser struct {
+	User
+	PassHash string `json:"passHash"`
+}
+
+type fileSession struct {
+	TokenHash string    `json:"tokenHash"`
+	UserID    string    `json:"userId"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+type fileData struct {
+	Users    []fileUser    `json:"users"`
+	Sessions []fileSession `json:"sessions"`
+	Tasks    []Task        `json:"tasks"`
+}
+
+type fileStore struct {
+	mu   sync.Mutex
+	path string
+	data fileData
+}
+
+func newFileStore(path string) (*fileStore, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, err
+	}
+	s := &fileStore{path: path}
+	raw, err := os.ReadFile(path)
+	if err == nil {
+		if jsonErr := json.Unmarshal(raw, &s.data); jsonErr != nil {
+			_ = os.WriteFile(path+".broken-"+time.Now().Format("20060102-150405"), raw, 0o644)
+			s.data = fileData{}
+		}
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *fileStore) Kind() string { return "file:" + s.path }
+func (s *fileStore) Close() error { return nil }
+
+func (s *fileStore) saveLocked() error {
+	data, err := json.MarshalIndent(s.data, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := s.path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, s.path)
+}
+
+func (s *fileStore) CountUsers() (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.data.Users), nil
+}
+
+func (s *fileStore) CreateUser(u User, passHash string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, x := range s.data.Users {
+		if x.Email == u.Email {
+			return errEmailUse
+		}
+	}
+	s.data.Users = append(s.data.Users, fileUser{User: u, PassHash: passHash})
+	return s.saveLocked()
+}
+
+func (s *fileStore) UserByEmail(email string) (User, string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, x := range s.data.Users {
+		if x.Email == email {
+			return x.User, x.PassHash, nil
+		}
+	}
+	return User{}, "", errNotFound
+}
+
+func (s *fileStore) UserByID(id string) (User, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, x := range s.data.Users {
+		if x.ID == id {
+			return x.User, nil
+		}
+	}
+	return User{}, errNotFound
+}
+
+func (s *fileStore) ListUsers() ([]User, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]User, 0, len(s.data.Users))
+	for _, x := range s.data.Users {
+		out = append(out, x.User)
+	}
+	return out, nil
+}
+
+func (s *fileStore) SetPassword(id, passHash string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.data.Users {
+		if s.data.Users[i].ID == id {
+			s.data.Users[i].PassHash = passHash
+			return s.saveLocked()
+		}
+	}
+	return errNotFound
+}
+
+func (s *fileStore) SetActive(id string, active bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.data.Users {
+		if s.data.Users[i].ID == id {
+			s.data.Users[i].Active = active
+			return s.saveLocked()
+		}
+	}
+	return errNotFound
+}
+
+func (s *fileStore) CreateSession(sess Session) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.data.Sessions = append(s.data.Sessions, fileSession{sess.TokenHash, sess.UserID, sess.ExpiresAt})
+	return s.saveLocked()
+}
+
+func (s *fileStore) SessionUser(hash string, now time.Time) (User, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, sess := range s.data.Sessions {
+		if sess.TokenHash == hash && sess.ExpiresAt.After(now) {
+			for _, u := range s.data.Users {
+				if u.ID == sess.UserID && u.Active {
+					return u.User, nil
+				}
+			}
+			return User{}, errNotFound
+		}
+	}
+	return User{}, errNotFound
+}
+
+func (s *fileStore) DeleteSession(hash string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := s.data.Sessions[:0]
+	for _, sess := range s.data.Sessions {
+		if sess.TokenHash != hash {
+			out = append(out, sess)
+		}
+	}
+	s.data.Sessions = out
+	return s.saveLocked()
+}
+
+func (s *fileStore) PruneSessions(now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := s.data.Sessions[:0]
+	for _, sess := range s.data.Sessions {
+		if sess.ExpiresAt.After(now) {
+			out = append(out, sess)
+		}
+	}
+	s.data.Sessions = out
+	return s.saveLocked()
+}
+
+func (s *fileStore) ListTasks() ([]Task, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]Task, len(s.data.Tasks))
+	copy(out, s.data.Tasks)
+	return out, nil
+}
+
+func (s *fileStore) CreateTask(t Task) (Task, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.data.Tasks = append(s.data.Tasks, t)
+	return t, s.saveLocked()
+}
+
+func (s *fileStore) UpdateTask(in Task) (Task, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.data.Tasks {
+		if s.data.Tasks[i].ID == in.ID {
+			s.data.Tasks[i] = in
+			return in, s.saveLocked()
+		}
+	}
+	return Task{}, errNotFound
+}
+
+func (s *fileStore) SetDone(id string, done bool, day string) (Task, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.data.Tasks {
+		if s.data.Tasks[i].ID == id {
+			t := &s.data.Tasks[i]
+			t.Done = done
+			if done {
+				t.DoneAt = day
+			} else {
+				t.DoneAt = ""
+			}
+			if t.CurrentDay < day {
+				t.CurrentDay = day
+			}
+			t.UpdatedAt = time.Now()
+			return *t, s.saveLocked()
+		}
+	}
+	return Task{}, errNotFound
+}
+
+func (s *fileStore) CarryOver(today string) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	moved := 0
+	for i := range s.data.Tasks {
+		t := &s.data.Tasks[i]
+		if !t.Done && t.CurrentDay < today {
+			t.CurrentDay = today
+			t.UpdatedAt = time.Now()
+			moved++
+		}
+	}
+	if moved == 0 {
+		return 0, nil
+	}
+	return moved, s.saveLocked()
+}
+
+func (s *fileStore) DeleteTask(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.data.Tasks {
+		if s.data.Tasks[i].ID == id {
+			s.data.Tasks = append(s.data.Tasks[:i], s.data.Tasks[i+1:]...)
+			return s.saveLocked()
+		}
+	}
+	return errNotFound
+}

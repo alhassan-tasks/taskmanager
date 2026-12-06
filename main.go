@@ -1,0 +1,671 @@
+package main
+
+import (
+	"embed"
+	"encoding/json"
+	"errors"
+	"flag"
+	"io/fs"
+	"log"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+	_ "time/tzdata"
+)
+
+//go:embed web
+var webFS embed.FS
+
+type app struct {
+	store  Store
+	cairo  *time.Location
+	rl     *rateLimiter
+	secure bool
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func fail(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, map[string]string{"error": msg})
+}
+
+func decode(w http.ResponseWriter, r *http.Request, v any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
+		fail(w, http.StatusBadRequest, "البيانات مش مقروءة")
+		return false
+	}
+	return true
+}
+
+/* ------------------------------ sessions ------------------------------ */
+
+func (a *app) setSession(w http.ResponseWriter, userID string) error {
+	tok := newToken()
+	err := a.store.CreateSession(Session{
+		TokenHash: tokenHash(tok),
+		UserID:    userID,
+		ExpiresAt: time.Now().Add(sessionTTL),
+	})
+	if err != nil {
+		return err
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookie,
+		Value:    tok,
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   a.secure,
+		MaxAge:   int(sessionTTL.Seconds()),
+	})
+	return nil
+}
+
+func (a *app) currentUser(r *http.Request) (User, bool) {
+	c, err := r.Cookie(sessionCookie)
+	if err != nil || c.Value == "" {
+		return User{}, false
+	}
+	u, err := a.store.SessionUser(tokenHash(c.Value), time.Now())
+	if err != nil {
+		return User{}, false
+	}
+	return u, true
+}
+
+func (a *app) requireUser(w http.ResponseWriter, r *http.Request) (User, bool) {
+	u, ok := a.currentUser(r)
+	if !ok {
+		fail(w, http.StatusUnauthorized, "لازم تسجل الدخول الأول")
+		return User{}, false
+	}
+	return u, true
+}
+
+func (a *app) requireManager(w http.ResponseWriter, r *http.Request) (User, bool) {
+	u, ok := a.requireUser(w, r)
+	if !ok {
+		return User{}, false
+	}
+	if u.Role != RoleManager {
+		fail(w, http.StatusForbidden, "الصفحة دي للمدير بس")
+		return User{}, false
+	}
+	return u, true
+}
+
+/* ------------------------------ handlers ------------------------------ */
+
+func (a *app) handleMe(w http.ResponseWriter, r *http.Request) {
+	n, err := a.store.CountUsers()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "المشكلة في قاعدة البيانات")
+		return
+	}
+	u, ok := a.currentUser(r)
+	if !ok {
+		writeJSON(w, http.StatusOK, map[string]any{"needsSetup": n == 0, "user": nil})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"needsSetup": false, "user": publicUser(u, true)})
+}
+
+func publicUser(u User, withEmail bool) map[string]any {
+	m := map[string]any{"id": u.ID, "name": u.Name, "role": u.Role, "active": u.Active}
+	if withEmail {
+		m["email"] = u.Email
+	}
+	return m
+}
+
+func (a *app) handleSetup(w http.ResponseWriter, r *http.Request) {
+	n, err := a.store.CountUsers()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "المشكلة في قاعدة البيانات")
+		return
+	}
+	if n > 0 {
+		fail(w, http.StatusForbidden, "البرنامج متظبط خلاص، سجّل دخول بحساب المدير")
+		return
+	}
+	var in struct{ Name, Email, Password string }
+	if !decode(w, r, &in) {
+		return
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	in.Email = normalizeEmail(in.Email)
+	if in.Name == "" || !strings.Contains(in.Email, "@") || len(in.Password) < 8 {
+		fail(w, http.StatusBadRequest, "اكتب الاسم وإيميل صحيح وكلمة سر 8 حروف على الأقل")
+		return
+	}
+	u := User{ID: newID(), Name: in.Name, Email: in.Email, Role: RoleManager, Active: true, CreatedAt: time.Now()}
+	if err := a.store.CreateUser(u, hashPassword(in.Password)); err != nil {
+		if errors.Is(err, errEmailUse) {
+			fail(w, http.StatusConflict, "الإيميل ده مستخدم")
+			return
+		}
+		fail(w, http.StatusInternalServerError, "مش قادر أنشئ الحساب")
+		return
+	}
+	if err := a.setSession(w, u.ID); err != nil {
+		fail(w, http.StatusInternalServerError, "مش قادر أفتح جلسة")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"user": publicUser(u, true)})
+}
+
+func (a *app) handleLogin(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Email, Password string }
+	if !decode(w, r, &in) {
+		return
+	}
+	key := clientIP(r) + "|" + normalizeEmail(in.Email)
+	if !a.rl.allow(key) {
+		fail(w, http.StatusTooManyRequests, "محاولات كتير، استنى ربع ساعة وجرّب تاني")
+		return
+	}
+	u, hash, err := a.store.UserByEmail(normalizeEmail(in.Email))
+	if err != nil || !verifyPassword(in.Password, hash) {
+		a.rl.fail(key)
+		fail(w, http.StatusUnauthorized, "الإيميل أو كلمة السر غلط")
+		return
+	}
+	if !u.Active {
+		fail(w, http.StatusForbidden, "الحساب ده متوقف، كلم المدير")
+		return
+	}
+	a.rl.clear(key)
+	if err := a.setSession(w, u.ID); err != nil {
+		fail(w, http.StatusInternalServerError, "مش قادر أفتح جلسة")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"user": publicUser(u, true)})
+}
+
+func (a *app) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if c, err := r.Cookie(sessionCookie); err == nil && c.Value != "" {
+		_ = a.store.DeleteSession(tokenHash(c.Value))
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name: sessionCookie, Value: "", Path: "/", MaxAge: -1,
+		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: a.secure,
+	})
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (a *app) handleState(w http.ResponseWriter, r *http.Request) {
+	me, ok := a.requireUser(w, r)
+	if !ok {
+		return
+	}
+	today := a.today()
+	// Every page load catches the board up, so days nobody opened are not lost.
+	moved, err := a.store.CarryOver(today)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "المشكلة في قاعدة البيانات")
+		return
+	}
+	day := r.URL.Query().Get("day")
+	if !validDay(day) {
+		day = today
+	}
+	all, err := a.store.ListTasks()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "المشكلة في قاعدة البيانات")
+		return
+	}
+	tasks := make([]Task, 0, len(all))
+	for _, t := range all {
+		if t.OnDay(day) {
+			tasks = append(tasks, t)
+		}
+	}
+	users, err := a.store.ListUsers()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "المشكلة في قاعدة البيانات")
+		return
+	}
+	isManager := me.Role == RoleManager
+	people := make([]map[string]any, 0, len(users))
+	for _, u := range users {
+		people = append(people, publicUser(u, isManager))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"me":        publicUser(me, true),
+		"users":     people,
+		"tasks":     tasks,
+		"day":       day,
+		"today":     today,
+		"carried":   moved,
+		"isManager": isManager,
+	})
+}
+
+// today is the office day, always Egypt time, so every device agrees.
+func (a *app) today() string { return time.Now().In(a.cairo).Format("2006-01-02") }
+
+func validDay(d string) bool {
+	if d == "" {
+		return false
+	}
+	_, err := time.Parse("2006-01-02", d)
+	return err == nil
+}
+
+func (a *app) handleCreateTask(w http.ResponseWriter, r *http.Request) {
+	me, ok := a.requireManager(w, r)
+	if !ok {
+		return
+	}
+	var in Task
+	if !decode(w, r, &in) {
+		return
+	}
+	cleanTask(&in)
+	if msg := validateTask(&in); msg != "" {
+		fail(w, http.StatusBadRequest, msg)
+		return
+	}
+	assignee, err := a.store.UserByID(in.AssigneeID)
+	if err != nil {
+		fail(w, http.StatusBadRequest, "الموظف ده مش موجود")
+		return
+	}
+	now := time.Now()
+	day := in.Day
+	if !validDay(day) {
+		day = a.today()
+	}
+	t := Task{
+		ID: newID(), AssigneeID: assignee.ID, Assignee: assignee.Name,
+		Title: in.Title, Details: in.Details, Start: in.Start, End: in.End,
+		Day: day, CurrentDay: day,
+		CreatedAt: now, UpdatedAt: now, CreatedBy: me.ID,
+	}
+	saved, err := a.store.CreateTask(t)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "مش قادر أحفظ المهمة")
+		return
+	}
+	writeJSON(w, http.StatusOK, saved)
+}
+
+func (a *app) handleUpdateTask(w http.ResponseWriter, r *http.Request) {
+	_, ok := a.requireManager(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("id")
+	tasks, err := a.store.ListTasks()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "المشكلة في قاعدة البيانات")
+		return
+	}
+	var cur *Task
+	for i := range tasks {
+		if tasks[i].ID == id {
+			cur = &tasks[i]
+			break
+		}
+	}
+	if cur == nil {
+		fail(w, http.StatusNotFound, "المهمة مش موجودة")
+		return
+	}
+	var in Task
+	if !decode(w, r, &in) {
+		return
+	}
+	cleanTask(&in)
+	if msg := validateTask(&in); msg != "" {
+		fail(w, http.StatusBadRequest, msg)
+		return
+	}
+	assignee, err := a.store.UserByID(in.AssigneeID)
+	if err != nil {
+		fail(w, http.StatusBadRequest, "الموظف ده مش موجود")
+		return
+	}
+	cur.AssigneeID = assignee.ID
+	cur.Assignee = assignee.Name
+	cur.Title = in.Title
+	cur.Details = in.Details
+	cur.Start = in.Start
+	cur.End = in.End
+	cur.UpdatedAt = time.Now()
+	saved, err := a.store.UpdateTask(*cur)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "مش قادر أحفظ التعديل")
+		return
+	}
+	writeJSON(w, http.StatusOK, saved)
+}
+
+func (a *app) handleDone(w http.ResponseWriter, r *http.Request) {
+	me, ok := a.requireUser(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Done bool `json:"done"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	id := r.PathValue("id")
+	tasks, err := a.store.ListTasks()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "المشكلة في قاعدة البيانات")
+		return
+	}
+	var cur *Task
+	for i := range tasks {
+		if tasks[i].ID == id {
+			cur = &tasks[i]
+			break
+		}
+	}
+	if cur == nil {
+		fail(w, http.StatusNotFound, "المهمة مش موجودة")
+		return
+	}
+	if me.Role != RoleManager && cur.AssigneeID != me.ID {
+		fail(w, http.StatusForbidden, "المهمة دي مش بتاعتك")
+		return
+	}
+	saved, err := a.store.SetDone(id, in.Done, a.today())
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "مش قادر أحفظ")
+		return
+	}
+	writeJSON(w, http.StatusOK, saved)
+}
+
+func (a *app) handleDeleteTask(w http.ResponseWriter, r *http.Request) {
+	_, ok := a.requireManager(w, r)
+	if !ok {
+		return
+	}
+	err := a.store.DeleteTask(r.PathValue("id"))
+	if errors.Is(err, errNotFound) {
+		fail(w, http.StatusNotFound, "المهمة مش موجودة")
+		return
+	}
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "مش قادر أحذف")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
+}
+
+func (a *app) handleCreateUser(w http.ResponseWriter, r *http.Request) {
+	_, ok := a.requireManager(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Name, Email, Password, Role string
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	in.Email = normalizeEmail(in.Email)
+	if in.Role != RoleManager {
+		in.Role = RoleEmployee
+	}
+	if in.Name == "" || !strings.Contains(in.Email, "@") || len(in.Password) < 8 {
+		fail(w, http.StatusBadRequest, "اكتب الاسم وإيميل صحيح وكلمة سر 8 حروف على الأقل")
+		return
+	}
+	u := User{ID: newID(), Name: in.Name, Email: in.Email, Role: in.Role, Active: true, CreatedAt: time.Now()}
+	if err := a.store.CreateUser(u, hashPassword(in.Password)); err != nil {
+		if errors.Is(err, errEmailUse) {
+			fail(w, http.StatusConflict, "الإيميل ده مستخدم بالفعل")
+			return
+		}
+		fail(w, http.StatusInternalServerError, "مش قادر أنشئ الحساب")
+		return
+	}
+	writeJSON(w, http.StatusOK, publicUser(u, true))
+}
+
+func (a *app) handleResetPassword(w http.ResponseWriter, r *http.Request) {
+	_, ok := a.requireManager(w, r)
+	if !ok {
+		return
+	}
+	var in struct{ Password string }
+	if !decode(w, r, &in) {
+		return
+	}
+	if len(in.Password) < 8 {
+		fail(w, http.StatusBadRequest, "كلمة السر لازم 8 حروف على الأقل")
+		return
+	}
+	err := a.store.SetPassword(r.PathValue("id"), hashPassword(in.Password))
+	if errors.Is(err, errNotFound) {
+		fail(w, http.StatusNotFound, "المستخدم مش موجود")
+		return
+	}
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "مش قادر أغيّر كلمة السر")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (a *app) handleSetActive(w http.ResponseWriter, r *http.Request) {
+	me, ok := a.requireManager(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Active bool `json:"active"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	id := r.PathValue("id")
+	if id == me.ID {
+		fail(w, http.StatusBadRequest, "مش ممكن توقف حسابك انت")
+		return
+	}
+	err := a.store.SetActive(id, in.Active)
+	if errors.Is(err, errNotFound) {
+		fail(w, http.StatusNotFound, "المستخدم مش موجود")
+		return
+	}
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "مش قادر أحفظ")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (a *app) handleMyPassword(w http.ResponseWriter, r *http.Request) {
+	me, ok := a.requireUser(w, r)
+	if !ok {
+		return
+	}
+	var in struct{ Current, New string }
+	if !decode(w, r, &in) {
+		return
+	}
+	_, hash, err := a.store.UserByEmail(me.Email)
+	if err != nil || !verifyPassword(in.Current, hash) {
+		fail(w, http.StatusBadRequest, "كلمة السر الحالية غلط")
+		return
+	}
+	if len(in.New) < 8 {
+		fail(w, http.StatusBadRequest, "كلمة السر الجديدة لازم 8 حروف على الأقل")
+		return
+	}
+	if err := a.store.SetPassword(me.ID, hashPassword(in.New)); err != nil {
+		fail(w, http.StatusInternalServerError, "مش قادر أحفظ كلمة السر")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// handleReport lists every task that was alive during a month, for the monthly
+// review: what was done, what was not, and the counts.
+func (a *app) handleReport(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.requireUser(w, r); !ok {
+		return
+	}
+	month := r.URL.Query().Get("month")
+	if len(month) != 7 || month[4] != '-' {
+		month = a.today()[:7]
+	}
+	first, err := time.Parse("2006-01", month)
+	if err != nil {
+		fail(w, http.StatusBadRequest, "الشهر مش صحيح")
+		return
+	}
+	start := first.Format("2006-01-02")
+	end := first.AddDate(0, 1, -1).Format("2006-01-02")
+	if _, err := a.store.CarryOver(a.today()); err != nil {
+		fail(w, http.StatusInternalServerError, "المشكلة في قاعدة البيانات")
+		return
+	}
+	all, err := a.store.ListTasks()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "المشكلة في قاعدة البيانات")
+		return
+	}
+	rows := make([]Task, 0, len(all))
+	for _, t := range all {
+		if t.Day <= end && t.CurrentDay >= start {
+			rows = append(rows, t)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"month": month, "from": start, "to": end, "tasks": rows, "today": a.today(),
+	})
+}
+
+func clientIP(r *http.Request) string {
+	if v := r.Header.Get("X-Forwarded-For"); v != "" {
+		return strings.TrimSpace(strings.Split(v, ",")[0])
+	}
+	return r.RemoteAddr
+}
+
+/* ------------------------------ wiring ------------------------------ */
+
+func main() {
+	var (
+		addr     = flag.String("addr", "", "listen address, default :$PORT or :8080")
+		dataFile = flag.String("data", "", "JSON file used when DATABASE_URL is not set (default $DATA_FILE or data/app.json)")
+	)
+	flag.Parse()
+
+	if *dataFile == "" {
+		*dataFile = os.Getenv("DATA_FILE")
+	}
+	if *dataFile == "" {
+		*dataFile = "data/app.json"
+	}
+
+	cairo, err := time.LoadLocation("Africa/Cairo")
+	if err != nil {
+		cairo = time.FixedZone("EET", 2*3600)
+	}
+
+	var store Store
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn != "" {
+		pg, err := newPGStore(dsn)
+		if err != nil {
+			log.Fatalf("database: %v", err)
+		}
+		store = pg
+	} else {
+		fsStore, err := newFileStore(*dataFile)
+		if err != nil {
+			log.Fatalf("data file: %v", err)
+		}
+		store = fsStore
+	}
+	log.Printf("store: %s", store.Kind())
+
+	a := &app{
+		store:  store,
+		cairo:  cairo,
+		rl:     newRateLimiter(10, 15*time.Minute),
+		secure: os.Getenv("COOKIE_SECURE") == "1",
+	}
+
+	mux := http.NewServeMux()
+	sub, err := fs.Sub(webFS, "web")
+	if err != nil {
+		log.Fatal(err)
+	}
+	mux.Handle("/", http.FileServer(http.FS(sub)))
+
+	mux.HandleFunc("GET /api/me", a.handleMe)
+	mux.HandleFunc("POST /api/setup", a.handleSetup)
+	mux.HandleFunc("POST /api/login", a.handleLogin)
+	mux.HandleFunc("POST /api/logout", a.handleLogout)
+	mux.HandleFunc("GET /api/state", a.handleState)
+	mux.HandleFunc("GET /api/report", a.handleReport)
+	mux.HandleFunc("POST /api/tasks", a.handleCreateTask)
+	mux.HandleFunc("PUT /api/tasks/{id}", a.handleUpdateTask)
+	mux.HandleFunc("POST /api/tasks/{id}/done", a.handleDone)
+	mux.HandleFunc("DELETE /api/tasks/{id}", a.handleDeleteTask)
+	mux.HandleFunc("POST /api/users", a.handleCreateUser)
+	mux.HandleFunc("POST /api/users/{id}/password", a.handleResetPassword)
+	mux.HandleFunc("POST /api/users/{id}/active", a.handleSetActive)
+	mux.HandleFunc("POST /api/me/password", a.handleMyPassword)
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("ok"))
+	})
+
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "same-origin")
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			w.Header().Set("Cache-Control", "no-store")
+		}
+		mux.ServeHTTP(w, r)
+	})
+
+	go func() {
+		for {
+			time.Sleep(6 * time.Hour)
+			_ = a.store.PruneSessions(time.Now())
+		}
+	}()
+
+	listen := *addr
+	if listen == "" {
+		port := os.Getenv("PORT")
+		if port == "" {
+			port = "8080"
+		}
+		if _, err := strconv.Atoi(port); err != nil {
+			log.Fatalf("bad PORT %q", port)
+		}
+		listen = ":" + port
+	}
+	log.Printf("listening on %s", listen)
+	srv := &http.Server{
+		Addr:              listen,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+	if err := srv.ListenAndServe(); err != nil {
+		log.Fatal(err)
+	}
+}

@@ -1,0 +1,71 @@
+[
+  {
+    "url": "http://127.0.0.1:8099/",
+    "out": "/tmp/shots/01-login.png",
+    "width": 1280,
+    "height": 820,
+    "dpr": 2,
+    "loadWait": 1500
+  },
+  {
+    "url": "http://127.0.0.1:8099/",
+    "out": "/tmp/shots/02-board.png",
+    "width": 1440,
+    "height": 1000,
+    "dpr": 2,
+    "loadWait": 1500,
+    "wait": 1600,
+    "setup": "document.getElementById('lEmail').value='epnile1@gmail.com';document.getElementById('lPass').value='ManagerPass1';document.getElementById('loginForm').dispatchEvent(new Event('submit',{cancelable:true,bubbles:true}));'ok'"
+  },
+  {
+    "url": "http://127.0.0.1:8099/",
+    "out": "/tmp/shots/03-users.png",
+    "width": 1440,
+    "height": 1000,
+    "dpr": 2,
+    "loadWait": 1800,
+    "wait": 1200,
+    "setup": "document.getElementById('btnUser').click();document.getElementById('btnUsers').click();'ok'"
+  },
+  {
+    "url": "http://127.0.0.1:8099/",
+    "out": "/tmp/shots/04-taskform.png",
+    "width": 1440,
+    "height": 1000,
+    "dpr": 2,
+    "loadWait": 1800,
+    "wait": 900,
+    "setup": "document.getElementById('btnNew').click();'ok'"
+  },
+  {
+    "url": "http://127.0.0.1:8099/",
+    "out": "/tmp/shots/05-mobile.png",
+    "width": 390,
+    "height": 844,
+    "dpr": 3,
+    "mobile": true,
+    "loadWait": 1800,
+    "wait": 1200
+  },
+  {
+    "url": "http://127.0.0.1:8099/",
+    "out": "/tmp/shots/06-mobile-menu.png",
+    "width": 390,
+    "height": 844,
+    "dpr": 3,
+    "mobile": true,
+    "loadWait": 1800,
+    "wait": 900,
+    "setup": "document.getElementById('btnUser').click();'ok'"
+  },
+  {
+    "url": "http://127.0.0.1:8099/",
+    "out": "/tmp/shots/07-employee.png",
+    "width": 1440,
+    "height": 1000,
+    "dpr": 2,
+    "loadWait": 1800,
+    "wait": 2600,
+    "setup": "document.getElementById('btnUser').click();document.getElementById('btnLogout').click();setTimeout(function(){document.getElementById('lEmail').value='ahmed@office.test';document.getElementById('lPass').value='EmpPass123';document.getElementById('loginForm').dispatchEvent(new Event('submit',{cancelable:true,bubbles:true}));},700);'ok'"
+  }
+]
