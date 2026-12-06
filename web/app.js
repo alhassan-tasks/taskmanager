@@ -42,7 +42,7 @@ function dayWord(n) {
   if (n === 1) return 'يوم';
   if (n === 2) return 'يومين';
   if (n >= 3 && n <= 10) return 'أيام';
-  return 'يوم';
+  return 'يومًا';
 }
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -64,28 +64,28 @@ function statusOf(t) {
 }
 function statusText(t) {
   const st = statusOf(t);
-  if (st === 'done') return 'خلصت';
+  if (st === 'done') return 'مكتملة';
   if (st === 'late') return 'متأخرة';
-  if (st === 'soon') return 'لسه ما بدأتش';
-  return 'شغّالة';
+  if (st === 'soon') return 'لم تبدأ بعد';
+  return 'قيد التنفيذ';
 }
 function hintText(t) {
   const st = statusOf(t);
   const today = todayLocal();
   if (st === 'done') {
-    if (!t.doneAt) return 'خلصت';
+    if (!t.doneAt) return 'مكتملة';
     const lateBy = days(t.end, t.doneAt);
-    const extra = lateBy > 0 ? ` (خلصت متأخرة ${lateBy} ${dayWord(lateBy)})` : '';
-    return `خلصت في ${fmtDate(t.doneAt)}${extra}`;
+    const extra = lateBy > 0 ? ` (أُنجزت متأخرة بـ ${lateBy} ${dayWord(lateBy)})` : '';
+    return `أُنجزت في ${fmtDate(t.doneAt)}${extra}`;
   }
   if (st === 'late') {
     const n = days(t.end, today);
-    return `فات آخر ميعاد بـ ${n} ${dayWord(n)} ولسه ما خلصتش`;
+    return `تجاوزت الموعد النهائي بـ ${n} ${dayWord(n)} ولم تكتمل بعد`;
   }
-  if (st === 'soon') return `هتبدأ ${fmtDate(t.start)}`;
+  if (st === 'soon') return `تبدأ في ${fmtDate(t.start)}`;
   const left = days(today, t.end);
-  if (left === 0) return 'آخر يوم النهاردة';
-  return `باقي ${left} ${dayWord(left)} على آخر ميعاد`;
+  if (left === 0) return 'آخر يوم لها اليوم';
+  return `المتبقي ${left} ${dayWord(left)} على الموعد النهائي`;
 }
 
 /* ------------------------------ api ------------------------------ */
@@ -100,11 +100,11 @@ async function api(method, url, body) {
       cache: 'no-store',
     });
   } catch (e) {
-    throw new Error('مفيش اتصال بالسيرفر، اتأكد من النت وجرّب تاني');
+    throw new Error('تعذّر الاتصال بالخادم، تحقّق من الإنترنت وحاول مجددًا');
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const err = new Error(data.error || 'حصلت مشكلة، جرّب تاني');
+    const err = new Error(data.error || 'حدثت مشكلة، حاول مجددًا');
     err.status = res.status;
     throw err;
   }
@@ -121,6 +121,7 @@ function toast(msg) {
 
 /* ------------------------------ views ------------------------------ */
 function show(id) {
+  const bt = document.getElementById('boot'); if (bt) bt.remove();
   ['view-setup', 'view-login', 'view-app', 'view-report'].forEach((v) => { $(v).hidden = v !== id; });
 }
 
@@ -150,7 +151,7 @@ async function loadState(force) {
     data = await api('GET', '/api/state' + q);
   } catch (e) {
     if (e.status === 401) { stopPolling(); show('view-login'); return; }
-    $('syncNote').textContent = 'مفيش اتصال، بحاول تاني…';
+    $('syncNote').textContent = 'لا يوجد اتصال، تجري إعادة المحاولة…';
     return;
   }
   const json = JSON.stringify(data);
@@ -235,9 +236,9 @@ function render() {
   const box = (cls, num, label) => `<div class="stat ${cls}"><b>${num}</b><span>${label}</span></div>`;
   $('stats').innerHTML =
     box('', S.tasks.length, 'مهام اليوم') +
-    box('s-active', c.active + c.soon, 'شغّالة') +
+    box('s-active', c.active + c.soon, 'قيد التنفيذ') +
     box('s-late', c.late, 'متأخرة') +
-    box('s-done', c.done, 'خلصت');
+    box('s-done', c.done, 'مكتملة');
 
   const sel = $('empFilter');
   const names = activeUsers();
@@ -255,14 +256,14 @@ function renderList() {
     : '';
   if (!S.tasks.length) {
     box.innerHTML = `<div class="empty">
-      <h3>مفيش مهام في اليوم ده</h3>
-      <p>${S.isManager ? 'اضغط "مهمة جديدة" وزوّد مهمة لليوم ده.' : 'المدير لسه ما ضافش مهام لليوم ده.'}</p>
+      <h3>لا توجد مهام في هذا اليوم</h3>
+      <p>${S.isManager ? 'اضغط «مهمة جديدة» لإضافة مهمة إلى هذا اليوم.' : 'لم يضف المدير مهام لهذا اليوم بعد.'}</p>
       ${S.isManager ? '<button class="btn primary" onclick="openTask()">+ مهمة جديدة</button>' : ''}
     </div>`;
     return;
   }
   if (!list.length) {
-    box.innerHTML = `<div class="empty"><h3>مفيش نتايج</h3><p>غيّر الفلتر أو البحث.</p></div>`;
+    box.innerHTML = `<div class="empty"><h3>لا توجد نتائج</h3><p>غيّر عوامل التصفية أو البحث.</p></div>`;
     return;
   }
   box.innerHTML = list.map((t) => {
@@ -273,25 +274,25 @@ function renderList() {
     const movedOn = S.day < t.currentDay;
     const details = t.details
       ? `<p class="detail-line">${esc(t.details)}</p>`
-      : `<p class="detail-line empty">مفيش تفاصيل مكتوبة</p>`;
+      : `<p class="detail-line empty">لا توجد تفاصيل مكتوبة</p>`;
 
     let tags = '';
     if (carriedDays > 0) {
-      tags += `<span class="carry-tag">مُرحّلة من ${fmtShort(t.day)} · ${carriedDays} ${dayWord(carriedDays)}</span>`;
+      tags += `<span class="carry-tag">مُرحَّلة من ${fmtShort(t.day)} · ${carriedDays} ${dayWord(carriedDays)}</span>`;
     }
     if (movedOn) {
-      tags += `<span class="carry-tag next">انتقلت لليوم اللي بعده</span>`;
+      tags += `<span class="carry-tag next">انتقلت إلى اليوم التالي</span>`;
     }
 
     let actions = '';
     if (canDone && !movedOn) {
       actions += t.done
-        ? `<button class="btn undo sm" data-act="undone" data-id="${t.id}">تراجع</button>`
-        : `<button class="btn ok sm" data-act="done" data-id="${t.id}">تم التنفيذ</button>`;
+        ? `<button class="btn undo sm" data-act="undone" data-id="${t.id}">تراجع عن الإنجاز</button>`
+        : `<button class="btn ok sm" data-act="done" data-id="${t.id}">تسجيل الإنجاز</button>`;
     }
     if (S.isManager) {
       if (!t.done && !movedOn) {
-        actions += `<button class="btn ghost sm" data-act="plusday" data-id="${t.id}" title="أجّل المهمة يوم">+ يوم</button>`;
+        actions += `<button class="btn ghost sm" data-act="plusday" data-id="${t.id}" title="تأجيل الموعد النهائي يومًا واحدًا">+ يوم</button>`;
       }
       actions += `<button class="btn link sm" data-act="edit" data-id="${t.id}">تعديل</button>`;
       actions += `<button class="btn link danger sm" data-act="del" data-id="${t.id}">حذف</button>`;
@@ -337,8 +338,8 @@ function openTask(task) {
   $('fEnd').value = task ? task.end : addDays(S.day, 7);
   $('fDetails').value = task ? task.details : '';
   $('taskDayNote').textContent = task
-    ? `المهمة مضافة على يوم ${fmtDate(task.day)}${task.day < S.day ? '، ومرحّلة لحد اليوم اللي انت فيه' : ''}.`
-    : `المهمة هتتضاف على صفحة ${fmtDate(S.day)}.`;
+    ? `أُضيفت المهمة بتاريخ ${fmtDate(task.day)}${task.day < S.day ? '، وهي مُرحَّلة إلى اليوم المعروض' : ''}.`
+    : `ستُضاف المهمة إلى صفحة ${fmtDate(S.day)}.`;
   $('taskOverlay').hidden = false;
   setTimeout(() => $('fTitle').focus(), 30);
 }
@@ -360,10 +361,10 @@ async function submitTask(e) {
     details: $('fDetails').value.trim(),
     day: S.day,
   };
-  if (!body.assigneeId) return taskError('اختار الموظف المسؤول');
-  if (!body.title) return taskError('اكتب اسم المهمة');
+  if (!body.assigneeId) return taskError('اختر الموظف المسؤول');
+  if (!body.title) return taskError('أدخل اسم المهمة');
   if (!body.start || !body.end) return taskError('حدّد تاريخ البداية وتاريخ النهاية');
-  if (body.end < body.start) return taskError('تاريخ النهاية لازم يكون بعد تاريخ البداية');
+  if (body.end < body.start) return taskError('يجب أن يكون تاريخ النهاية بعد تاريخ البداية');
   try {
     if (editingTaskId) await api('PUT', `/api/tasks/${editingTaskId}`, body);
     else await api('POST', '/api/tasks', body);
@@ -385,21 +386,21 @@ function closeUsers() { $('usersOverlay').hidden = true; }
 
 function renderUsers() {
   const box = $('usersList');
-  if (!S.users.length) { box.innerHTML = '<p class="hint">مفيش حسابات.</p>'; return; }
+  if (!S.users.length) { box.innerHTML = '<p class="hint">لا توجد حسابات.</p>'; return; }
   box.innerHTML = S.users.map((u) => {
     const isMe = u.id === S.me.id;
     return `<div class="user-row">
       <div class="user-main">
         <div class="ur-name">
-          <b>${esc(u.name)}${isMe ? ' (انت)' : ''}</b>
+          <b>${esc(u.name)}${isMe ? ' (أنت)' : ''}</b>
           <span class="tag ${u.role === 'manager' ? 'manager' : 'employee'}">${u.role === 'manager' ? 'مدير' : 'موظف'}</span>
           ${u.active ? '' : '<span class="tag off">موقوف</span>'}
         </div>
         <div class="ur-mail">${esc(u.email || '')}</div>
       </div>
       <div class="user-actions">
-        <button class="btn ghost" data-uact="pass" data-id="${u.id}">كلمة سر جديدة</button>
-        ${isMe ? '' : `<button class="btn ${u.active ? 'del' : 'ok'}" data-uact="active" data-id="${u.id}" data-active="${u.active ? '1' : '0'}">${u.active ? 'إيقاف' : 'تشغيل'}</button>`}
+        <button class="btn ghost" data-uact="pass" data-id="${u.id}">كلمة مرور جديدة</button>
+        ${isMe ? '' : `<button class="btn ${u.active ? 'del' : 'ok'}" data-uact="active" data-id="${u.id}" data-active="${u.active ? '1' : '0'}">${u.active ? 'إيقاف' : 'تفعيل'}</button>`}
       </div>
     </div>`;
   }).join('');
@@ -410,21 +411,21 @@ async function userAction(btn) {
   const u = S.users.find((x) => x.id === id);
   if (!u) return;
   if (btn.dataset.uact === 'pass') {
-    const pw = prompt(`كلمة سر جديدة لـ ${u.name} (8 حروف على الأقل):`);
+    const pw = prompt(`كلمة مرور جديدة لـ ${u.name} (ثمانية أحرف على الأقل):`);
     if (!pw) return;
     try {
       await api('POST', `/api/users/${id}/password`, { password: pw });
-      toast('تم تغيير كلمة السر. ابعت الجديدة للموظف.');
+      toast('تم تغيير كلمة المرور. أرسل الجديدة إلى الموظف.');
     } catch (e) { toast(e.message); }
     return;
   }
   const makeActive = btn.dataset.active !== '1';
-  if (!makeActive && !confirm(`توقف حساب ${u.name}؟ مش هيقدر يدخل تاني.`)) return;
+  if (!makeActive && !confirm(`إيقاف حساب ${u.name}؟ لن يتمكن من الدخول بعد الآن.`)) return;
   try {
     await api('POST', `/api/users/${id}/active`, { active: makeActive });
     await loadState(true);
     renderUsers();
-    toast(makeActive ? 'تم تشغيل الحساب' : 'تم إيقاف الحساب');
+    toast(makeActive ? 'تم تفعيل الحساب' : 'تم إيقاف الحساب');
   } catch (e) { toast(e.message); }
 }
 
@@ -439,7 +440,7 @@ async function submitUser(e) {
   const errEl = $('userError');
   errEl.hidden = true;
   if (!body.name || !body.email || body.password.length < 8) {
-    errEl.textContent = 'اكتب الاسم والإيميل وكلمة سر 8 حروف على الأقل';
+    errEl.textContent = 'أدخل الاسم وبريدًا إلكترونيًا صحيحًا وكلمة مرور من ثمانية أحرف على الأقل';
     errEl.hidden = false;
     return;
   }
@@ -479,9 +480,9 @@ async function loadReport() {
   const box = (cls, num, label) => `<div class="stat ${cls}"><b>${num}</b><span>${label}</span></div>`;
   $('reportStats').innerHTML =
     box('', reportRows.length, 'كل المهام') +
-    box('s-done', done.length, 'خلصت') +
+    box('s-done', done.length, 'مكتملة') +
     box('s-late', late.length, 'متأخرة') +
-    box('s-active', notDone.length, 'لسه ما خلصتش');
+    box('s-active', notDone.length, 'غير مكتملة');
 
   $('reportBody').innerHTML = reportRows.map((t) => {
     const st = statusOf(t);
@@ -494,15 +495,15 @@ async function loadReport() {
       <td><span class="badge b-${st}">${statusText(t)}</span></td>
       <td class="num">${t.doneAt ? fmtDate(t.doneAt) : '—'}</td>
     </tr>`;
-  }).join('') || `<tr><td colspan="7" class="muted">مفيش مهام في الشهر ده.</td></tr>`;
+  }).join('') || `<tr><td colspan="7" class="muted">لا توجد مهام في هذا الشهر.</td></tr>`;
 
   const [y, m] = reportMonth.split('-');
   $('reportStamp').textContent = `${MONTHS[Number(m) - 1]} ${y}`;
 }
 
 function exportCsv() {
-  if (!reportRows.length) { toast('مفيش بيانات تتصدّر'); return; }
-  const head = ['الموظف', 'المهمة', 'التفاصيل', 'من', 'إلى', 'أضيفت يوم', 'الحالة', 'خلصت يوم'];
+  if (!reportRows.length) { toast('لا توجد بيانات للتصدير'); return; }
+  const head = ['الموظف', 'المهمة', 'التفاصيل', 'من', 'إلى', 'تاريخ الإضافة', 'الحالة', 'تاريخ الإنجاز'];
   const lines = [head.join(',')];
   reportRows.forEach((t) => {
     const cells = [
@@ -580,11 +581,11 @@ document.addEventListener('DOMContentLoaded', () => {
           start: t.start, end: addDays(t.end, 1), day: t.day,
         });
         await loadState(true);
-        toast(`اتأجلت ليوم ${fmtDate(addDays(t.end, 1))}`);
+        toast(`تم تأجيل الموعد النهائي إلى ${fmtDate(addDays(t.end, 1))}`);
       } else if (b.dataset.act === 'edit') {
         openTask(t);
       } else if (b.dataset.act === 'del') {
-        if (!confirm(`تحذف مهمة "${t.title}"؟`)) return;
+        if (!confirm(`حذف المهمة «${t.title}»؟`)) return;
         await api('DELETE', `/api/tasks/${id}`);
         await loadState(true);
         toast('تم حذف المهمة');

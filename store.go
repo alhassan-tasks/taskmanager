@@ -106,22 +106,22 @@ func cleanTask(t *Task) {
 
 func validateTask(t *Task) string {
 	if t.AssigneeID == "" {
-		return "اختار الموظف المسؤول عن المهمة"
+		return "اختر الموظف المسؤول عن المهمة"
 	}
 	if t.Title == "" {
 		return "اسم المهمة مطلوب"
 	}
 	if t.Start == "" || t.End == "" {
-		return "تاريخ البداية وتاريخ النهاية مطلوبين"
+		return "تاريخا البداية والنهاية مطلوبان"
 	}
 	if _, err := time.Parse("2006-01-02", t.Start); err != nil {
-		return "تاريخ البداية مش صحيح"
+		return "تاريخ البداية غير صحيح"
 	}
 	if _, err := time.Parse("2006-01-02", t.End); err != nil {
-		return "تاريخ النهاية مش صحيح"
+		return "تاريخ النهاية غير صحيح"
 	}
 	if t.End < t.Start {
-		return "تاريخ النهاية لازم يكون بعد تاريخ البداية"
+		return "يجب أن يكون تاريخ النهاية بعد تاريخ البداية"
 	}
 	return ""
 }
