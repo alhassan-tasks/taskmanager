@@ -189,6 +189,12 @@ function stopPolling() {
 /* ------------------------------ render ------------------------------ */
 function activeUsers() { return S.users.filter((u) => u.active); }
 
+/* the assignee's role decides the name colour: manager or employee */
+function roleOf(t) {
+  const u = S.users.find((x) => x.id === t.assigneeId);
+  return u && u.role === 'manager' ? 'manager' : 'employee';
+}
+
 function renderDayBar() {
   $('dayName').textContent = weekdayOf(S.day);
   $('dayDate').textContent = fmtDate(S.day);
@@ -268,6 +274,7 @@ function renderList() {
   }
   box.innerHTML = list.map((t) => {
     const st = statusOf(t);
+    const role = roleOf(t);
     const mine = t.assigneeId === S.me.id;
     const canDone = S.isManager || mine;
     const carriedDays = t.day < S.day ? days(t.day, S.day) : 0;
@@ -310,7 +317,7 @@ function renderList() {
           <p class="hintline">${esc(hintText(t))}</p>
         </div>
         <div class="emp-box">
-          <div class="emp-top"><i class="emp-ava" aria-hidden="true">${esc((t.assignee || '؟').trim().charAt(0))}</i><b class="emp-name">${esc(t.assignee)}</b></div>
+          <div class="emp-top"><i class="emp-ava" aria-hidden="true">${esc((t.assignee || '؟').trim().charAt(0))}</i><b class="emp-name role-${role}">${esc(t.assignee)}</b></div>
           <div class="emp-dates">${rangeText(t)}</div>
         </div>
       </div>
