@@ -316,8 +316,8 @@ function renderList() {
           ${details}
           <p class="hintline">${esc(hintText(t))}</p>
         </div>
-        <div class="emp-box">
-          <div class="emp-top"><i class="emp-ava" aria-hidden="true">${esc((t.assignee || '؟').trim().charAt(0))}</i><b class="emp-name role-${role}">${esc(t.assignee)}</b></div>
+        <div class="emp-box role-${role}">
+          <div class="emp-top"><i class="emp-ava" aria-hidden="true">${esc((t.assignee || '؟').trim().charAt(0))}</i><b class="emp-name">${esc(t.assignee)}</b></div>
           <div class="emp-dates">${rangeText(t)}</div>
         </div>
       </div>
