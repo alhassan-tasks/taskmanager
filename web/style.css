@@ -518,6 +518,37 @@ body{background:
 }
 @media (max-width:350px){.stat span{font-size:10px}}
 
+/* ===== ASSIGNEE + DATES PANEL: large, framed, on the left side of the card ===== */
+.card-body{display:flex;flex-direction:row;align-items:flex-start;gap:18px}
+.card-main{flex:1 1 auto;min-width:0}
+.emp-box{flex:0 0 auto;display:flex;flex-direction:column;gap:5px;max-width:42%;min-width:0;
+  padding-block:9px 10px;padding-inline:14px 16px;
+  border:2px solid #d3a01c;border-radius:14px;
+  background:linear-gradient(165deg,#fffdf6 0%,#fbeecb 100%);
+  box-shadow:0 1px 0 rgba(255,255,255,.9) inset,0 4px 12px -5px rgba(150,110,10,.45);
+  color:#141d28}
+.emp-top{display:flex;align-items:center;gap:9px;min-width:0}
+.emp-ava{width:34px;height:34px;flex:0 0 34px;border-radius:50%;display:grid;place-items:center;
+  background:linear-gradient(145deg,#e6c66f,#a97c15);color:#1f1706;font-size:15px;font-weight:800;font-style:normal}
+.emp-name{font-size:20px;font-weight:800;line-height:1.25;color:#141d28;letter-spacing:-.1px;overflow-wrap:break-word}
+.emp-dates{font-size:15px;font-weight:700;color:#6f5410;line-height:1.45;padding-inline-start:2px}
+.card.st-done .emp-box{border-color:#ffd666;
+  background:linear-gradient(165deg,rgba(255,255,255,.22),rgba(255,255,255,.08));
+  box-shadow:0 1px 0 rgba(255,255,255,.3) inset,0 4px 12px -6px rgba(0,0,0,.35)}
+.card.st-done .emp-name{color:#fff}
+.card.st-done .emp-dates{color:#eafff1}
+.card.st-done .emp-ava{background:#fff;color:#0d7a2b}
+
+@media (max-width:760px){
+  .card-body{flex-direction:column;gap:10px}
+  .emp-box{order:2;align-self:flex-end;max-width:100%;
+    padding-block:8px 9px;padding-inline:12px 14px;border-radius:12px;gap:4px}
+  .emp-ava{width:30px;height:30px;flex:0 0 30px;font-size:13.5px}
+  .emp-name{font-size:18px}
+  .emp-dates{font-size:14px}
+}
+@media (max-width:350px){.emp-name{font-size:17px}.emp-dates{font-size:13.5px}}
+
 @media print{
   .topbar,.report-bar,.fab,.foot,.overlay,.toast{display:none !important}
   body{background:#fff}

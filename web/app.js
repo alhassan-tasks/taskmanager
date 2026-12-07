@@ -300,17 +300,19 @@ function renderList() {
 
     return `<article class="card st-${st}">
       <div class="card-body">
-        <div class="card-head">
-          <h3>${esc(t.title)}</h3>
-          <span class="badge">${statusText(t)}</span>
-          ${tags}
+        <div class="card-main">
+          <div class="card-head">
+            <h3>${esc(t.title)}</h3>
+            <span class="badge">${statusText(t)}</span>
+            ${tags}
+          </div>
+          ${details}
+          <p class="hintline">${esc(hintText(t))}</p>
         </div>
-        <div class="meta">
-          <span class="emp"><i class="avatar">${esc((t.assignee || '؟').trim().charAt(0))}</i>${esc(t.assignee)}</span>
-          <span class="dates">${rangeText(t)}</span>
+        <div class="emp-box">
+          <div class="emp-top"><i class="emp-ava" aria-hidden="true">${esc((t.assignee || '؟').trim().charAt(0))}</i><b class="emp-name">${esc(t.assignee)}</b></div>
+          <div class="emp-dates">${rangeText(t)}</div>
         </div>
-        ${details}
-        <p class="hintline">${esc(hintText(t))}</p>
       </div>
       ${actions ? `<div class="card-actions">${actions}</div>` : ''}
     </article>`;
