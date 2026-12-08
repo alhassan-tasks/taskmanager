@@ -95,6 +95,10 @@
     </div>
   </header>
 
+  <nav class="tabs wrap" aria-label="الأقسام">
+      <button class="tab is-on" data-tab="tasks">المهام</button>
+      <button class="tab" data-tab="tracking">التتبع الزمني</button>
+    </nav>
   <main class="wrap">
     <div class="daybar" id="daybar">
       <button class="daynav" id="dayPrev" aria-label="اليوم السابق">
@@ -138,6 +142,68 @@
     <span>البيانات محفوظة في قاعدة بيانات واحدة، وتظهر المهام نفسها على جميع الأجهزة.</span>
     <span id="syncNote" class="sync">آخر تحديث: —</span>
   </footer>
+</div>
+
+<!-- ============ time tracking ============ -->
+<div id="view-tracking" hidden>
+  <header class="topbar">
+    <div class="wrap topbar-in">
+      <div class="brand">
+        <div class="logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+        </div>
+        <div class="brand-text">
+          <h1>التتبع الزمني</h1>
+          <p>شهادات التتبع: التوريد والمعاينة والتسلّم لكل شهادة.</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button id="btnTrNew" class="btn primary" hidden><span class="plus">+</span> شهادة تتبع جديدة</button>
+      </div>
+    </div>
+  </header>
+  <nav class="tabs wrap" aria-label="الأقسام">
+      <button class="tab" data-tab="tasks">المهام</button>
+      <button class="tab is-on" data-tab="tracking">التتبع الزمني</button>
+    </nav>
+
+  <main class="wrap">
+    <div class="toolbar">
+      <input id="trSearch" class="search" type="search" placeholder="ابحث باسم صاحب الشهادة…" aria-label="بحث">
+      <select id="trEmpFilter" class="select" aria-label="تصفية حسب الموظف"></select>
+    </div>
+    <div class="list-head">
+      <h2>شهادات التتبع</h2>
+      <span id="trCount" class="list-count"></span>
+    </div>
+    <div id="trList" class="list"></div>
+  </main>
+</div>
+
+<!-- ============ tracking form ============ -->
+<div class="overlay" id="trOverlay" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="trModalTitle">
+    <div class="modal-head">
+      <h2 id="trModalTitle">شهادة تتبع جديدة</h2>
+      <button class="x" id="trClose" aria-label="إغلاق">×</button>
+    </div>
+    <form id="trForm" novalidate>
+      <div class="field">
+        <label for="trAssignee">الموظف المسؤول</label>
+        <select id="trAssignee"></select>
+      </div>
+      <div class="field">
+        <label for="trName">اسم صاحب شهادة التتبع</label>
+        <input id="trName" autocomplete="off" placeholder="اسم صاحب الشهادة">
+      </div>
+      <p class="hint" id="trNote">يُسجَّل تاريخ الإضافة تلقائيًا. المراحل الثلاث تبدأ حمراء، وتغيّرها بالضغط عليها.</p>
+      <p class="form-error" id="trError" hidden></p>
+      <div class="modal-actions">
+        <button type="button" class="btn ghost" id="trCancel">إلغاء</button>
+        <button type="submit" class="btn primary" id="trSave">حفظ</button>
+      </div>
+    </form>
+  </div>
 </div>
 
 <!-- ============ monthly report ============ -->

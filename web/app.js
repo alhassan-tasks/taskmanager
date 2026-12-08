@@ -122,7 +122,7 @@ function toast(msg) {
 /* ------------------------------ views ------------------------------ */
 function show(id) {
   const bt = document.getElementById('boot'); if (bt) bt.remove();
-  ['view-setup', 'view-login', 'view-app', 'view-report'].forEach((v) => { $(v).hidden = v !== id; });
+  ['view-setup', 'view-login', 'view-app', 'view-report', 'view-tracking'].forEach((v) => { $(v).hidden = v !== id; });
 }
 
 async function boot() {
@@ -530,6 +530,154 @@ function exportCsv() {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 
+
+/* ------------------------------ tracking (التتبع الزمني) ------------------------------ */
+let T = { items: [], users: [], isManager: false, today: '' };
+let TF = { q: '', emp: '' };
+let editingTrId = null;
+let trTimer = null;
+let trLastJSON = '';
+const STAGES = [
+  ['supply', 'توريد', '<path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/>'],
+  ['inspect', 'معاينة', '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/><path d="M8.5 11l2 2 3.5-4"/>'],
+  ['receive', 'تسلّم', '<path d="M5 12l5 5L20 7"/><rect x="3" y="3" width="18" height="18" rx="4"/>'],
+];
+
+async function openTracking() {
+  show('view-tracking');
+  stopPolling();
+  await loadTracking(true);
+  if (trTimer) clearInterval(trTimer);
+  trTimer = setInterval(() => {
+    if (document.visibilityState === 'visible' && !$('view-tracking').hidden && $('trOverlay').hidden) loadTracking(false);
+  }, 12000);
+}
+function closeTrackingView() {
+  if (trTimer) clearInterval(trTimer);
+  trTimer = null;
+  show('view-app');
+  loadState(true);
+  startPolling();
+}
+
+async function loadTracking(force) {
+  let data;
+  try {
+    data = await api('GET', '/api/tracking');
+  } catch (e) {
+    if (e.status === 401) { show('view-login'); return; }
+    return;
+  }
+  const json = JSON.stringify(data);
+  if (!force && json === trLastJSON) return;
+  trLastJSON = json;
+  T.items = data.items || [];
+  T.users = data.users || [];
+  T.isManager = !!data.isManager;
+  T.today = data.today;
+  renderTracking();
+}
+
+function trRole(t) {
+  const u = T.users.find((x) => x.id === t.assigneeId);
+  return u && u.role === 'manager' ? 'manager' : 'employee';
+}
+
+function renderTracking() {
+  $('btnTrNew').hidden = !T.isManager;
+  const sel = $('trEmpFilter');
+  sel.innerHTML = `<option value="">كل الموظفين</option>` +
+    T.users.filter((u) => u.active).map((u) => `<option value="${esc(u.id)}"${u.id === TF.emp ? ' selected' : ''}>${esc(u.name)}</option>`).join('');
+  const q = TF.q.trim().toLowerCase();
+  const list = T.items.filter((t) => {
+    if (TF.emp && t.assigneeId !== TF.emp) return false;
+    if (q && !`${t.name} ${t.assignee}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  $('trCount').textContent = T.items.length
+    ? (list.length === T.items.length ? `${T.items.length} شهادة` : `${list.length} من ${T.items.length} شهادة`)
+    : '';
+  const box = $('trList');
+  if (!T.items.length) {
+    box.innerHTML = `<div class="empty">
+      <h3>لا توجد شهادات تتبع بعد</h3>
+      <p>${T.isManager ? 'اضغط «شهادة تتبع جديدة» لإضافة أول شهادة.' : 'لم يضف المدير شهادات تتبع بعد.'}</p>
+      ${T.isManager ? '<button class="btn primary" onclick="openTr()">+ شهادة تتبع جديدة</button>' : ''}
+    </div>`;
+    return;
+  }
+  if (!list.length) {
+    box.innerHTML = `<div class="empty"><h3>لا توجد نتائج</h3><p>غيّر عوامل التصفية أو البحث.</p></div>`;
+    return;
+  }
+  box.innerHTML = list.map((t) => {
+    const all = t.supply && t.inspect && t.receive;
+    const role = trRole(t);
+    const stages = STAGES.map(([key, label, icon]) => {
+      const on = !!t[key];
+      const tag = T.isManager ? 'button' : 'span';
+      const attrs = T.isManager ? ` type="button" data-stage="${key}" data-id="${t.id}" data-on="${on ? '1' : '0'}"` : '';
+      return `<${tag} class="stage ${on ? 'on' : 'off'}"${attrs} title="${label}: ${on ? 'تم' : 'لم يتم بعد'}">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icon}</svg>
+        <b>${label}</b><em>${on ? 'تم' : 'لم يتم'}</em>
+      </${tag}>`;
+    }).join('');
+    const actions = T.isManager
+      ? `<div class="card-actions">
+          <button class="btn link sm" data-tract="edit" data-id="${t.id}">تعديل</button>
+          <button class="btn link danger sm" data-tract="del" data-id="${t.id}">حذف</button>
+        </div>` : '';
+    return `<article class="card ${all ? 'st-done' : 'st-active'}">
+      <div class="card-body">
+        <div class="card-main">
+          <div class="card-head"><h3>${esc(t.name)}</h3>
+            <span class="badge">${all ? 'اكتملت المراحل' : 'قيد المتابعة'}</span></div>
+          <div class="stages">${stages}</div>
+        </div>
+        <div class="emp-box role-${role}">
+          <div class="emp-top"><i class="emp-ava" aria-hidden="true">${esc((t.assignee || '؟').trim().charAt(0))}</i><b class="emp-name">${esc(t.assignee)}</b></div>
+          <div class="emp-dates">أُضيفت: ${fmtDate(t.day)}</div>
+        </div>
+      </div>
+      ${actions}
+    </article>`;
+  }).join('');
+}
+
+function openTr(item) {
+  if (!T.isManager) return;
+  editingTrId = item ? item.id : null;
+  $('trModalTitle').textContent = item ? 'تعديل شهادة التتبع' : 'شهادة تتبع جديدة';
+  $('trError').hidden = true;
+  const opts = T.users.filter((u) => u.active);
+  $('trAssignee').innerHTML = opts.map((u) =>
+    `<option value="${esc(u.id)}">${esc(u.name)}${u.role === 'manager' ? ' (مدير)' : ''}</option>`).join('');
+  const firstEmployee = opts.find((u) => u.role !== 'manager');
+  if (item) $('trAssignee').value = item.assigneeId;
+  else if (TF.emp) $('trAssignee').value = TF.emp;
+  else if (firstEmployee) $('trAssignee').value = firstEmployee.id;
+  $('trName').value = item ? item.name : '';
+  $('trOverlay').hidden = false;
+  setTimeout(() => $('trName').focus(), 30);
+}
+function closeTr() { $('trOverlay').hidden = true; editingTrId = null; }
+
+async function submitTr(e) {
+  e.preventDefault();
+  const body = { assigneeId: $('trAssignee').value, name: $('trName').value.trim() };
+  const err = (m) => { $('trError').textContent = m; $('trError').hidden = false; };
+  if (!body.assigneeId) return err('اختر الموظف المسؤول');
+  if (!body.name) return err('أدخل اسم صاحب شهادة التتبع');
+  try {
+    const editing = !!editingTrId;
+    if (editing) await api('PUT', `/api/tracking/${editingTrId}`, body);
+    else await api('POST', '/api/tracking', body);
+    closeTr();
+    await loadTracking(true);
+    toast(editing ? 'تم حفظ التعديل' : 'تمت إضافة شهادة التتبع');
+  } catch (er) { err(er.message); }
+}
+
 /* ------------------------------ wiring ------------------------------ */
 document.addEventListener('DOMContentLoaded', () => {
   $('setupForm').addEventListener('submit', async (e) => {
@@ -612,6 +760,38 @@ document.addEventListener('DOMContentLoaded', () => {
     renderList();
   });
 
+
+  // tracking tab
+  document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => {
+    if (b.dataset.tab === 'tracking') openTracking(); else if (!$('view-tracking').hidden) closeTrackingView();
+  }));
+  $('btnTrNew').addEventListener('click', () => openTr(null));
+  $('trClose').addEventListener('click', closeTr);
+  $('trCancel').addEventListener('click', closeTr);
+  $('trForm').addEventListener('submit', submitTr);
+  $('trOverlay').addEventListener('click', (e) => { if (e.target === $('trOverlay')) closeTr(); });
+  $('trSearch').addEventListener('input', (e) => { TF.q = e.target.value; renderTracking(); });
+  $('trEmpFilter').addEventListener('change', (e) => { TF.emp = e.target.value; renderTracking(); });
+  $('trList').addEventListener('click', async (e) => {
+    const st = e.target.closest('button[data-stage]');
+    const ac = e.target.closest('button[data-tract]');
+    try {
+      if (st) {
+        await api('POST', `/api/tracking/${st.dataset.id}/stage`, { stage: st.dataset.stage, done: st.dataset.on !== '1' });
+        await loadTracking(true);
+      } else if (ac) {
+        const t = T.items.find((x) => x.id === ac.dataset.id);
+        if (!t) return;
+        if (ac.dataset.tract === 'edit') openTr(t);
+        else if (confirm(`حذف شهادة التتبع «${t.name}»؟`)) {
+          await api('DELETE', `/api/tracking/${t.id}`);
+          await loadTracking(true);
+          toast('تم الحذف');
+        }
+      }
+    } catch (err) { toast(err.message); }
+  });
+
   // report
   $('btnReport').addEventListener('click', openReport);
   $('reportBack').addEventListener('click', () => { show('view-app'); loadState(true); });
@@ -660,7 +840,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   $('btnLogout').addEventListener('click', async () => {
     try { await api('POST', '/api/logout'); } catch (e) { /* ignore */ }
-    stopPolling();
+    stopPolling(); if (trTimer) clearInterval(trTimer); trTimer = null; trLastJSON = '';
     S = { me: null, users: [], tasks: [], day: '', today: '', isManager: false };
     lastStateJSON = '';
     $('lPass').value = '';
@@ -669,7 +849,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
-    ['taskOverlay', 'usersOverlay', 'passOverlay'].forEach((id) => { if (!$(id).hidden) $(id).hidden = true; });
+    ['taskOverlay', 'usersOverlay', 'passOverlay', 'trOverlay'].forEach((id) => { if (!$(id).hidden) $(id).hidden = true; });
     $('userMenu').hidden = true;
   });
 

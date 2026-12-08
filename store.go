@@ -81,6 +81,11 @@ type Store interface {
 	UpdateTask(t Task) (Task, error)
 	SetDone(id string, done bool, day string) (Task, error)
 	DeleteTask(id string) error
+	ListTracking() ([]Tracking, error)
+	CreateTracking(t Tracking) (Tracking, error)
+	UpdateTracking(id, assigneeID, assignee, name string) (Tracking, error)
+	SetTrackingStage(id, stage string, done bool) (Tracking, error)
+	DeleteTracking(id string) error
 	// CarryOver moves every unfinished task that is behind up to today and
 	// returns how many moved. It runs on every page load, so a day nobody
 	// opened is caught up on the next visit.

@@ -625,6 +625,11 @@ func main() {
 	mux.HandleFunc("POST /api/users/{id}/password", a.handleResetPassword)
 	mux.HandleFunc("POST /api/users/{id}/active", a.handleSetActive)
 	mux.HandleFunc("POST /api/me/password", a.handleMyPassword)
+	mux.HandleFunc("GET /api/tracking", a.handleTrackingList)
+	mux.HandleFunc("POST /api/tracking", a.handleTrackingCreate)
+	mux.HandleFunc("PUT /api/tracking/{id}", a.handleTrackingUpdate)
+	mux.HandleFunc("POST /api/tracking/{id}/stage", a.handleTrackingStage)
+	mux.HandleFunc("DELETE /api/tracking/{id}", a.handleTrackingDelete)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("ok"))
 	})

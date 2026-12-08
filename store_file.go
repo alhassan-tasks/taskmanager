@@ -27,6 +27,7 @@ type fileData struct {
 	Users    []fileUser    `json:"users"`
 	Sessions []fileSession `json:"sessions"`
 	Tasks    []Task        `json:"tasks"`
+	Tracking []Tracking    `json:"tracking"`
 }
 
 type fileStore struct {
