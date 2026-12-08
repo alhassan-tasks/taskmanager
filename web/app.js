@@ -627,7 +627,7 @@ function renderTracking() {
           <button class="btn link sm" data-tract="edit" data-id="${t.id}">تعديل</button>
           <button class="btn link danger sm" data-tract="del" data-id="${t.id}">حذف</button>
         </div>` : '';
-    return `<article class="card ${all ? 'st-done' : 'st-active'}">
+    return `<article class="card tr-card ${all ? 'st-done' : 'st-active'}">
       <div class="card-body">
         <div class="card-main">
           <div class="card-head"><h3>${esc(t.name)}</h3>

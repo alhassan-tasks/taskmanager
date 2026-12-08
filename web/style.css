@@ -586,3 +586,15 @@ button.stage:hover{box-shadow:0 4px 12px rgba(10,22,38,.15)}
 button.stage:active{transform:scale(.96)}
 span.stage{cursor:default}
 @media (max-width:520px){.stage{flex:1 1 0;min-width:84px;padding:8px 6px}}
+
+/* ---------- tracking cards: amber frame, vivid red/green stages ---------- */
+/* Frame is deliberately not green so the red/green stage chips stand out. */
+.card.tr-card{--st:#d99e00;--st-soft:#fffdf6;--st-soft2:#fff6dd;--st-glow:rgba(217,158,0,.22)}
+.card.tr-card .card-head h3{color:var(--ink)}
+.card.tr-card .badge{background:#fff;color:#7a5600;border-color:#eccf8a}
+.card.tr-card .stage.on{background:#0a8f2f;border-color:#0a8f2f;color:#fff;box-shadow:0 3px 10px rgba(10,143,47,.28)}
+.card.tr-card .stage.off{background:#e00000;border-color:#e00000;color:#fff;box-shadow:0 3px 10px rgba(224,0,0,.26)}
+.card.tr-card .stage.on b,.card.tr-card .stage.off b{color:#fff}
+.card.tr-card .stage.on em,.card.tr-card .stage.off em{color:rgba(255,255,255,.92)}
+button.stage.on:hover{box-shadow:0 6px 16px rgba(10,143,47,.38)}
+button.stage.off:hover{box-shadow:0 6px 16px rgba(224,0,0,.36)}
