@@ -38,12 +38,13 @@ type Task struct {
 	Assignee   string    `json:"assignee"`
 	Title      string    `json:"title"`
 	Details    string    `json:"details"`
-	Start      string    `json:"start"` // YYYY-MM-DD, the due window he sets
-	End        string    `json:"end"`   // YYYY-MM-DD
+	Start      string    `json:"start"`      // YYYY-MM-DD, the due window he sets
+	End        string    `json:"end"`        // YYYY-MM-DD
 	Day        string    `json:"day"`        // the day page the task was added on
 	CurrentDay string    `json:"currentDay"` // last day it is present (moves with carry-over)
 	Done       bool      `json:"done"`
 	DoneAt     string    `json:"doneAt,omitempty"` // the day it was completed
+	NotesCount int       `json:"notesCount"`       // how many notes the task carries
 	CreatedAt  time.Time `json:"createdAt"`
 	UpdatedAt  time.Time `json:"updatedAt"`
 	CreatedBy  string    `json:"createdBy"`
@@ -81,6 +82,11 @@ type Store interface {
 	UpdateTask(t Task) (Task, error)
 	SetDone(id string, done bool, day string) (Task, error)
 	DeleteTask(id string) error
+	ListNotes(taskID string) ([]Note, error)
+	CreateNote(n Note) (Note, error)
+	NoteByID(id string) (Note, error)
+	DeleteNote(id string) error
+	NotesCount() (map[string]int, error)
 	ListTracking() ([]Tracking, error)
 	CreateTracking(t Tracking) (Tracking, error)
 	UpdateTracking(id, assigneeID, assignee, name string) (Tracking, error)

@@ -227,6 +227,17 @@ func (a *app) handleState(w http.ResponseWriter, r *http.Request) {
 			tasks = append(tasks, t)
 		}
 	}
+	counts, err := a.store.NotesCount()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "حدثت مشكلة في قاعدة البيانات")
+		return
+	}
+	for i := range tasks {
+		// a task's notes belong to its manager and to the person it is assigned to
+		if me.Role == RoleManager || tasks[i].AssigneeID == me.ID {
+			tasks[i].NotesCount = counts[tasks[i].ID]
+		}
+	}
 	users, err := a.store.ListUsers()
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "حدثت مشكلة في قاعدة البيانات")
@@ -621,6 +632,9 @@ func main() {
 	mux.HandleFunc("PUT /api/tasks/{id}", a.handleUpdateTask)
 	mux.HandleFunc("POST /api/tasks/{id}/done", a.handleDone)
 	mux.HandleFunc("DELETE /api/tasks/{id}", a.handleDeleteTask)
+	mux.HandleFunc("GET /api/tasks/{id}/notes", a.handleNotesList)
+	mux.HandleFunc("POST /api/tasks/{id}/notes", a.handleNoteCreate)
+	mux.HandleFunc("DELETE /api/notes/{id}", a.handleNoteDelete)
 	mux.HandleFunc("POST /api/users", a.handleCreateUser)
 	mux.HandleFunc("POST /api/users/{id}/password", a.handleResetPassword)
 	mux.HandleFunc("POST /api/users/{id}/active", a.handleSetActive)

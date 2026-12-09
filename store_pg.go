@@ -68,7 +68,7 @@ func newPGStore(dsn string) (*pgStore, error) {
 		db.Close()
 		return nil, err
 	}
-	if _, err := db.Exec(schemaSQL + trackingSchemaSQL); err != nil {
+	if _, err := db.Exec(schemaSQL + trackingSchemaSQL + notesSchemaSQL); err != nil {
 		db.Close()
 		return nil, err
 	}

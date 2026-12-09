@@ -291,6 +291,31 @@
   </div>
 </div>
 
+<!-- ============ task notes ============ -->
+<div class="overlay" id="notesOverlay" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="notesTitle">
+    <div class="modal-head">
+      <h2 id="notesTitle">ملاحظات المهمة</h2>
+      <button class="x" id="notesClose" aria-label="إغلاق">×</button>
+    </div>
+    <div class="modal-body">
+      <p class="notes-task" id="notesTask"></p>
+      <div class="notes-list" id="notesList"></div>
+      <form id="noteForm" novalidate hidden>
+        <div class="field">
+          <label for="noteBody">تعليق أو ملاحظة جديدة</label>
+          <textarea id="noteBody" rows="3" placeholder="اكتب ما تم في المهمة أو أي ملاحظة عليها…"></textarea>
+        </div>
+        <p class="form-error" id="noteError" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="btn ghost" id="notesCancel">إغلاق</button>
+          <button type="submit" class="btn primary" id="noteSave">إضافة الملاحظة</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
 <!-- ============ people / accounts ============ -->
 <div class="overlay" id="usersOverlay" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="usersTitle">

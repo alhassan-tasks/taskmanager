@@ -291,7 +291,9 @@ function renderList() {
       tags += `<span class="carry-tag next">انتقلت إلى اليوم التالي</span>`;
     }
 
-    let actions = '';
+    let actions = canDone
+      ? `<button class="btn ghost sm" data-act="notes" data-id="${t.id}">ملاحظات${t.notesCount ? ` (${t.notesCount})` : ''}</button>`
+      : '';
     if (canDone && !movedOn) {
       actions += t.done
         ? `<button class="btn undo sm" data-act="undone" data-id="${t.id}">تراجع عن الإنجاز</button>`
@@ -383,6 +385,100 @@ async function submitTask(e) {
   } catch (err) {
     taskError(err.message);
   }
+}
+
+/* ------------------------------ task notes ------------------------------ */
+let notesTaskId = null;
+
+function fmtDateTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '';
+  const year = d.getFullYear() === new Date().getFullYear() ? '' : ` ${d.getFullYear()}`;
+  return `${d.getDate()} ${MONTHS[d.getMonth()]}${year} — ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+async function openNotes(id) {
+  const t = S.tasks.find((x) => x.id === id);
+  if (!t) return;
+  notesTaskId = id;
+  $('notesTask').textContent = `${t.title} · ${t.assignee}`;
+  $('noteError').hidden = true;
+  $('noteBody').value = '';
+  $('notesList').innerHTML = '<p class="hint">جارٍ التحميل…</p>';
+  $('notesOverlay').hidden = false;
+  await loadNotes();
+  scrollNotesEnd();
+  setTimeout(() => $('noteBody').focus(), 30);
+}
+
+function closeNotes() { $('notesOverlay').hidden = true; notesTaskId = null; }
+
+// the newest note sits at the end of the list, so keep the list showing it
+function scrollNotesEnd() {
+  const box = $('notesList');
+  box.scrollTop = box.scrollHeight;
+}
+
+async function loadNotes() {
+  if (!notesTaskId) return;
+  let data;
+  try {
+    data = await api('GET', `/api/tasks/${notesTaskId}/notes`);
+  } catch (e) {
+    $('notesList').innerHTML = `<p class="hint">${esc(e.message)}</p>`;
+    $('noteForm').hidden = true;
+    return;
+  }
+  const notes = data.notes || [];
+  $('noteForm').hidden = !data.canWrite;
+  $('notesTitle').textContent = notes.length ? `ملاحظات المهمة (${notes.length})` : 'ملاحظات المهمة';
+  if (!notes.length) {
+    $('notesList').innerHTML = `<p class="hint notes-empty">لا توجد ملاحظات على هذه المهمة بعد.</p>`;
+    return;
+  }
+  $('notesList').innerHTML = notes.map((n, i) => {
+    const canDel = S.isManager || n.userId === S.me.id;
+    return `<div class="note-row">
+      <div class="note-top">
+        <span class="note-num" aria-hidden="true">${i + 1}</span>
+        <b class="note-author">${esc(n.author)}</b>
+        <span class="note-time">${esc(fmtDateTime(n.createdAt))}</span>
+        ${canDel ? `<button type="button" class="btn link danger sm note-del" data-note-del="${esc(n.id)}">حذف</button>` : ''}
+      </div>
+      <p class="note-body">${esc(n.body)}</p>
+    </div>`;
+  }).join('');
+}
+
+async function submitNote(e) {
+  e.preventDefault();
+  const err = $('noteError');
+  err.hidden = true;
+  const body = $('noteBody').value.trim();
+  if (!body) { err.textContent = 'اكتب نص الملاحظة أولًا'; err.hidden = false; return; }
+  if (!notesTaskId) return;
+  try {
+    await api('POST', `/api/tasks/${notesTaskId}/notes`, { body });
+    $('noteBody').value = '';
+    await loadNotes();
+    scrollNotesEnd();
+    await loadState(true);
+    toast('تمت إضافة الملاحظة');
+  } catch (er) {
+    err.textContent = er.message;
+    err.hidden = false;
+  }
+}
+
+async function deleteNote(btn) {
+  if (!confirm('حذف هذه الملاحظة؟')) return;
+  try {
+    await api('DELETE', `/api/notes/${btn.dataset.noteDel}`);
+    await loadNotes();
+    await loadState(true);
+    toast('تم حذف الملاحظة');
+  } catch (e) { toast(e.message); }
 }
 
 /* ------------------------------ people ------------------------------ */
@@ -714,6 +810,16 @@ document.addEventListener('DOMContentLoaded', () => {
   $('taskForm').addEventListener('submit', submitTask);
   $('taskOverlay').addEventListener('click', (e) => { if (e.target === $('taskOverlay')) closeTask(); });
 
+  // task notes
+  $('notesClose').addEventListener('click', closeNotes);
+  $('notesCancel').addEventListener('click', closeNotes);
+  $('notesOverlay').addEventListener('click', (e) => { if (e.target === $('notesOverlay')) closeNotes(); });
+  $('noteForm').addEventListener('submit', submitNote);
+  $('notesList').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-note-del]');
+    if (b) deleteNote(b);
+  });
+
   // day navigation
   $('dayPrev').addEventListener('click', async () => { S.day = addDays(S.day, -1); await loadState(true); });
   $('dayNext').addEventListener('click', async () => { S.day = addDays(S.day, 1); await loadState(true); });
@@ -741,6 +847,8 @@ document.addEventListener('DOMContentLoaded', () => {
         toast(`تم تأجيل الموعد النهائي إلى ${fmtDate(addDays(t.end, 1))}`);
       } else if (b.dataset.act === 'edit') {
         openTask(t);
+      } else if (b.dataset.act === 'notes') {
+        openNotes(id);
       } else if (b.dataset.act === 'del') {
         if (!confirm(`حذف المهمة «${t.title}»؟`)) return;
         await api('DELETE', `/api/tasks/${id}`);
@@ -849,7 +957,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
-    ['taskOverlay', 'usersOverlay', 'passOverlay', 'trOverlay'].forEach((id) => { if (!$(id).hidden) $(id).hidden = true; });
+    ['taskOverlay', 'notesOverlay', 'usersOverlay', 'passOverlay', 'trOverlay'].forEach((id) => { if (!$(id).hidden) $(id).hidden = true; });
     $('userMenu').hidden = true;
   });
 

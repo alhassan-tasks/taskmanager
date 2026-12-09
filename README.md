@@ -16,6 +16,12 @@ dates the manager sets:
 The manager creates and edits tasks and manages accounts. An employee can mark
 their own tasks done. Nobody else can change anything.
 
+Every task has its own notes. «ملاحظات» on a task opens its list: notes are
+numbered in the order they were written (1, 2, 3…), each keeps the author's name
+and the date and time it was added, and a task can carry as many as needed (a
+delay reason, a follow-up, anything). The manager writes on any task, an
+employee on the task assigned to him, and only those two see that task's notes.
+
 ## Run it locally
 
 ```bash
@@ -68,6 +74,7 @@ auth.go        password hashing (PBKDF2-SHA256), sessions, login throttle
 store.go       models + the Store interface
 store_pg.go    Postgres implementation (hosted)
 store_file.go  JSON-file implementation (local, single server)
+notes.go       task notes: model, store methods, handlers
 web/           the whole UI: index.html, style.css, app.js (no build step)
 ```
 

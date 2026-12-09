@@ -28,6 +28,7 @@ type fileData struct {
 	Sessions []fileSession `json:"sessions"`
 	Tasks    []Task        `json:"tasks"`
 	Tracking []Tracking    `json:"tracking"`
+	Notes    []Note        `json:"notes"`
 }
 
 type fileStore struct {
@@ -264,6 +265,13 @@ func (s *fileStore) DeleteTask(id string) error {
 	for i := range s.data.Tasks {
 		if s.data.Tasks[i].ID == id {
 			s.data.Tasks = append(s.data.Tasks[:i], s.data.Tasks[i+1:]...)
+			kept := s.data.Notes[:0]
+			for _, n := range s.data.Notes {
+				if n.TaskID != id {
+					kept = append(kept, n)
+				}
+			}
+			s.data.Notes = kept
 			return s.saveLocked()
 		}
 	}
