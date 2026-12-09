@@ -646,3 +646,8 @@ button.stage.off:hover{box-shadow:0 6px 16px rgba(224,0,0,.36)}
   .tab{justify-content:center;padding:9px 6px;font-size:12.5px}
   .tab svg{width:14px;height:14px;flex:0 0 14px}
 }
+
+/* a card with no details keeps a quiet line; the big dashed panel is for an
+   empty list, not for a missing sentence inside a card */
+.detail-line.empty{background:none;border:0;border-radius:0;padding:0;text-align:start;color:var(--ink-3)}
+.detail-line.empty::before{content:none}
