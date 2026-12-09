@@ -32,8 +32,17 @@ type User struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
+// Board names the list a task belongs to: the employees' board («المهام») or
+// the reconciliation board («التصالحات»). Both use the very same task and card.
+const (
+	BoardTasks    = "tasks"
+	BoardCases    = "cases"
+	BoardLicenses = "licenses"
+)
+
 type Task struct {
 	ID         string    `json:"id"`
+	Board      string    `json:"board"` // tasks | cases
 	AssigneeID string    `json:"assigneeId"`
 	Assignee   string    `json:"assignee"`
 	Title      string    `json:"title"`

@@ -11,6 +11,81 @@ let pollTimer = null;
 let reportRows = [];
 let reportMonth = '';
 
+/* The page has two task boards that share one component: «المهام» for the
+   employees and «التصالحات» for the reconciliation files. Same card, same
+   status colours, same notes, same add/edit flow; only the list and the words
+   change. */
+let BOARD = 'tasks';
+const BOARDS = {
+  tasks: {
+    title: 'متابعة مهام الموظفين',
+    sub: 'لكل يوم صفحة، وما لم يكتمل ينتقل تلقائيًا إلى اليوم التالي.',
+    newBtn: 'مهمة جديدة',
+    listHead: 'مهام اليوم',
+    todayTile: 'مهام اليوم',
+    search: 'ابحث عن مهمة أو تفاصيل…',
+    unit: 'مهمة',
+    emptyTitle: 'لا توجد مهام في هذا اليوم',
+    emptyHint: 'اضغط «مهمة جديدة» لإضافة مهمة إلى هذا اليوم.',
+    emptyHintEmployee: 'لم يضف المدير مهام لهذا اليوم بعد.',
+    newTitle: 'مهمة جديدة',
+    editTitle: 'تعديل المهمة',
+    saveBtn: 'حفظ المهمة',
+    titleLabel: 'اسم المهمة',
+    titlePlaceholder: 'مثال: مراجعة ملف التصاريح',
+    detailsLabel: 'تفاصيل المهمة',
+    titleRequired: 'أدخل اسم المهمة',
+    addedOn: 'أُضيفت المهمة بتاريخ',
+    willAdd: 'ستُضاف المهمة إلى صفحة',
+    added: 'تمت إضافة المهمة',
+  },
+  cases: {
+    title: 'التصالحات',
+    sub: 'كل تصالح كأنه مهمة: نفس البطاقة والملاحظات والمتابعة، في قائمة مستقلة.',
+    newBtn: 'تصالح جديد',
+    listHead: 'تصالحات اليوم',
+    todayTile: 'تصالحات اليوم',
+    search: 'ابحث عن تصالح أو تفاصيل…',
+    unit: 'تصالح',
+    emptyTitle: 'لا توجد تصالحات في هذا اليوم',
+    emptyHint: 'اضغط «تصالح جديد» لتسجيل أول تصالح.',
+    emptyHintEmployee: 'لم يضف المدير تصالحات لهذا اليوم بعد.',
+    newTitle: 'تصالح جديد',
+    editTitle: 'تعديل التصالح',
+    saveBtn: 'حفظ التصالح',
+    titleLabel: 'اسم التصالح',
+    titlePlaceholder: 'مثال: تصالح شعبان عبد العال',
+    detailsLabel: 'تفاصيل التصالح',
+    titleRequired: 'أدخل اسم التصالح',
+    addedOn: 'أُضيف التصالح بتاريخ',
+    willAdd: 'سيُضاف التصالح إلى صفحة',
+    added: 'تمت إضافة التصالح',
+  },
+  licenses: {
+    title: 'التراخيص',
+    sub: 'كل ترخيص كأنه مهمة: نفس البطاقة والملاحظات والمتابعة، في قائمة مستقلة.',
+    newBtn: 'ترخيص جديد',
+    listHead: 'تراخيص اليوم',
+    todayTile: 'تراخيص اليوم',
+    search: 'ابحث عن ترخيص أو تفاصيل…',
+    unit: 'ترخيص',
+    emptyTitle: 'لا توجد تراخيص في هذا اليوم',
+    emptyHint: 'اضغط «ترخيص جديد» لتسجيل أول ترخيص.',
+    emptyHintEmployee: 'لم يضف المدير تراخيص لهذا اليوم بعد.',
+    newTitle: 'ترخيص جديد',
+    editTitle: 'تعديل الترخيص',
+    saveBtn: 'حفظ الترخيص',
+    titleLabel: 'اسم الترخيص',
+    titlePlaceholder: 'مثال: ترخيص بناء — قطعة ٢٤',
+    detailsLabel: 'تفاصيل الترخيص',
+    titleRequired: 'أدخل اسم الترخيص',
+    addedOn: 'أُضيف الترخيص بتاريخ',
+    willAdd: 'سيُضاف الترخيص إلى صفحة',
+    added: 'تمت إضافة الترخيص',
+  },
+};
+const B = () => BOARDS[BOARD];
+
 const $ = (id) => document.getElementById(id);
 
 /* ------------------------------ dates ------------------------------ */
@@ -125,6 +200,33 @@ function show(id) {
   ['view-setup', 'view-login', 'view-app', 'view-report', 'view-tracking'].forEach((v) => { $(v).hidden = v !== id; });
 }
 
+/* Both boards share one page: only the words and the list underneath change. */
+function applyBoardLabels() {
+  const b = B();
+  $('brandTitle').textContent = b.title;
+  $('brandSub').textContent = b.sub;
+  $('btnNewLabel').textContent = b.newBtn;
+  $('listTitle').textContent = b.listHead;
+  $('search').placeholder = b.search;
+  $('fTitleLabel').textContent = b.titleLabel;
+  $('fTitle').placeholder = b.titlePlaceholder;
+  $('fDetailsLabel').textContent = b.detailsLabel;
+  document.querySelectorAll('.tab[data-tab]').forEach((x) => {
+    x.classList.toggle('is-on', x.dataset.tab === BOARD);
+  });
+}
+
+async function switchBoard(board) {
+  BOARD = BOARDS[board] ? board : 'tasks';
+  if (trTimer) { clearInterval(trTimer); trTimer = null; }
+  trLastJSON = '';
+  F = { q: '', emp: '', status: '' };
+  $('search').value = '';
+  show('view-app');
+  await loadState(true);
+  startPolling();
+}
+
 async function boot() {
   try {
     const me = await api('GET', '/api/me');
@@ -139,6 +241,7 @@ async function boot() {
 
 function afterLogin(user) {
   S.me = user;
+  BOARD = 'tasks';
   show('view-app');
   loadState(true);
   startPolling();
@@ -147,7 +250,7 @@ function afterLogin(user) {
 async function loadState(force) {
   let data;
   try {
-    const q = S.day ? `?day=${S.day}` : '';
+    const q = `?board=${BOARD}` + (S.day ? `&day=${S.day}` : '');
     data = await api('GET', '/api/state' + q);
   } catch (e) {
     if (e.status === 401) { stopPolling(); show('view-login'); return; }
@@ -230,6 +333,7 @@ function visibleTasks() {
 }
 
 function render() {
+  applyBoardLabels();
   $('userName').textContent = S.me.name;
   $('userAvatar').textContent = (S.me.name || '؟').trim().charAt(0);
   $('menuHead').innerHTML = `<b>${esc(S.me.name)}</b>${esc(S.me.email || '')} · ${S.isManager ? 'مدير' : 'موظف'}`;
@@ -249,7 +353,7 @@ function render() {
     return `<button type="button" class="stat ${cls}${on ? ' is-on' : ''}" data-stat="${stat}" aria-pressed="${on}"><b>${num}</b><span>${label}</span></button>`;
   };
   $('stats').innerHTML =
-    box('', S.tasks.length, 'مهام اليوم', '') +
+    box('', S.tasks.length, B().todayTile, '') +
     box('s-active', c.active + c.soon, 'قيد التنفيذ', 'active') +
     box('s-late', c.late, 'متأخرة', 'late') +
     box('s-done', c.done, 'مكتملة', 'done');
@@ -277,13 +381,13 @@ function renderList() {
   const list = visibleTasks();
   const box = $('list');
   $('listCount').textContent = S.tasks.length
-    ? (list.length === S.tasks.length ? `${S.tasks.length} مهمة` : `${list.length} من ${S.tasks.length} مهمة`)
+    ? (list.length === S.tasks.length ? `${S.tasks.length} ${B().unit}` : `${list.length} من ${S.tasks.length} ${B().unit}`)
     : '';
   if (!S.tasks.length) {
     box.innerHTML = `<div class="empty">
-      <h3>لا توجد مهام في هذا اليوم</h3>
-      <p>${S.isManager ? 'اضغط «مهمة جديدة» لإضافة مهمة إلى هذا اليوم.' : 'لم يضف المدير مهام لهذا اليوم بعد.'}</p>
-      ${S.isManager ? '<button class="btn primary" onclick="openTask()">+ مهمة جديدة</button>' : ''}
+      <h3>${esc(B().emptyTitle)}</h3>
+      <p>${esc(S.isManager ? B().emptyHint : B().emptyHintEmployee)}</p>
+      ${S.isManager ? `<button class="btn primary" onclick="openTask()">+ ${esc(B().newBtn)}</button>` : ''}
     </div>`;
     return;
   }
@@ -351,8 +455,8 @@ function renderList() {
 function openTask(task) {
   if (!S.isManager) return;
   editingTaskId = task ? task.id : null;
-  $('taskModalTitle').textContent = task ? 'تعديل المهمة' : 'مهمة جديدة';
-  $('taskSave').textContent = task ? 'حفظ التعديل' : 'حفظ المهمة';
+  $('taskModalTitle').textContent = task ? B().editTitle : B().newTitle;
+  $('taskSave').textContent = task ? 'حفظ التعديل' : B().saveBtn;
   $('taskError').hidden = true;
 
   const opts = activeUsers();
@@ -368,8 +472,8 @@ function openTask(task) {
   $('fEnd').value = task ? task.end : addDays(S.day, 7);
   $('fDetails').value = task ? task.details : '';
   $('taskDayNote').textContent = task
-    ? `أُضيفت المهمة بتاريخ ${fmtDate(task.day)}${task.day < S.day ? '، وهي مُرحَّلة إلى اليوم المعروض' : ''}.`
-    : `ستُضاف المهمة إلى صفحة ${fmtDate(S.day)}.`;
+    ? `${B().addedOn} ${fmtDate(task.day)}${task.day < S.day ? '، وهو مُرحَّل إلى اليوم المعروض' : ''}.`
+    : `${B().willAdd} ${fmtDate(S.day)}.`;
   $('taskOverlay').hidden = false;
   setTimeout(() => $('fTitle').focus(), 30);
 }
@@ -390,9 +494,10 @@ async function submitTask(e) {
     end: $('fEnd').value,
     details: $('fDetails').value.trim(),
     day: S.day,
+    board: BOARD,
   };
   if (!body.assigneeId) return taskError('اختر الموظف المسؤول');
-  if (!body.title) return taskError('أدخل اسم المهمة');
+  if (!body.title) return taskError(B().titleRequired);
   if (!body.start || !body.end) return taskError('حدّد تاريخ البداية وتاريخ النهاية');
   if (body.end < body.start) return taskError('يجب أن يكون تاريخ النهاية بعد تاريخ البداية');
   try {
@@ -400,7 +505,7 @@ async function submitTask(e) {
     else await api('POST', '/api/tasks', body);
     closeTask();
     await loadState(true);
-    toast(editingTaskId ? 'تم حفظ التعديل' : 'تمت إضافة المهمة');
+    toast(editingTaskId ? 'تم حفظ التعديل' : B().added);
   } catch (err) {
     taskError(err.message);
   }
@@ -660,6 +765,9 @@ const STAGES = [
 
 async function openTracking() {
   show('view-tracking');
+  document.querySelectorAll('.tab[data-tab]').forEach((x) => {
+    x.classList.toggle('is-on', x.dataset.tab === 'tracking');
+  });
   stopPolling();
   await loadTracking(true);
   if (trTimer) clearInterval(trTimer);
@@ -667,14 +775,6 @@ async function openTracking() {
     if (document.visibilityState === 'visible' && !$('view-tracking').hidden && $('trOverlay').hidden) loadTracking(false);
   }, 12000);
 }
-function closeTrackingView() {
-  if (trTimer) clearInterval(trTimer);
-  trTimer = null;
-  show('view-app');
-  loadState(true);
-  startPolling();
-}
-
 async function loadTracking(force) {
   let data;
   try {
@@ -892,9 +992,13 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
 
-  // tracking tab
+  // the three tabs: two boards that share the page, and the tracking list
   document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => {
-    if (b.dataset.tab === 'tracking') openTracking(); else if (!$('view-tracking').hidden) closeTrackingView();
+    const t = b.dataset.tab;
+    if (t === 'tracking') openTracking();
+    else if (t === 'cases') switchBoard('cases');
+    else if (t === 'licenses') switchBoard('licenses');
+    else switchBoard('tasks');
   }));
   $('btnTrNew').addEventListener('click', () => openTr(null));
   $('trClose').addEventListener('click', closeTr);
@@ -973,6 +1077,8 @@ document.addEventListener('DOMContentLoaded', () => {
     try { await api('POST', '/api/logout'); } catch (e) { /* ignore */ }
     stopPolling(); if (trTimer) clearInterval(trTimer); trTimer = null; trLastJSON = '';
     S = { me: null, users: [], tasks: [], day: '', today: '', isManager: false };
+    BOARD = 'tasks';
+    F = { q: '', emp: '', status: '' };
     lastStateJSON = '';
     $('lPass').value = '';
     show('view-login');

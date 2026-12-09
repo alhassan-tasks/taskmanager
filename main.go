@@ -216,6 +216,7 @@ func (a *app) handleState(w http.ResponseWriter, r *http.Request) {
 	if !validDay(day) {
 		day = today
 	}
+	board := boardParam(r)
 	all, err := a.store.ListTasks()
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "حدثت مشكلة في قاعدة البيانات")
@@ -223,7 +224,7 @@ func (a *app) handleState(w http.ResponseWriter, r *http.Request) {
 	}
 	tasks := make([]Task, 0, len(all))
 	for _, t := range all {
-		if t.OnDay(day) {
+		if taskBoard(t) == board && t.OnDay(day) {
 			tasks = append(tasks, t)
 		}
 	}
@@ -255,8 +256,28 @@ func (a *app) handleState(w http.ResponseWriter, r *http.Request) {
 		"day":       day,
 		"today":     today,
 		"carried":   moved,
+		"board":     board,
 		"isManager": isManager,
 	})
+}
+
+// taskBoard reads the board a task lives on; rows written before the board
+// column existed belong to the employees' board.
+func taskBoard(t Task) string {
+	switch t.Board {
+	case BoardCases, BoardLicenses:
+		return t.Board
+	}
+	return BoardTasks
+}
+
+// boardParam reads ?board=, defaulting to the employees' board.
+func boardParam(r *http.Request) string {
+	switch r.URL.Query().Get("board") {
+	case BoardCases, BoardLicenses:
+		return r.URL.Query().Get("board")
+	}
+	return BoardTasks
 }
 
 // today is the office day, always Egypt time, so every device agrees.
@@ -295,7 +316,7 @@ func (a *app) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		day = a.today()
 	}
 	t := Task{
-		ID: newID(), AssigneeID: assignee.ID, Assignee: assignee.Name,
+		ID: newID(), Board: taskBoard(in), AssigneeID: assignee.ID, Assignee: assignee.Name,
 		Title: in.Title, Details: in.Details, Start: in.Start, End: in.End,
 		Day: day, CurrentDay: day,
 		CreatedAt: now, UpdatedAt: now, CreatedBy: me.ID,
@@ -554,7 +575,8 @@ func (a *app) handleReport(w http.ResponseWriter, r *http.Request) {
 	}
 	rows := make([]Task, 0, len(all))
 	for _, t := range all {
-		if t.Day <= end && t.CurrentDay >= start {
+		// the monthly report covers the employees' board; التصالحات is its own list
+		if taskBoard(t) == BoardTasks && t.Day <= end && t.CurrentDay >= start {
 			rows = append(rows, t)
 		}
 	}

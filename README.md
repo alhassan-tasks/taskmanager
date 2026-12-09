@@ -27,6 +27,24 @@ and the date and time it was added, and a task can carry as many as needed (a
 delay reason, a follow-up, anything). The manager writes on any task, an
 employee on the task assigned to him, and only those two see that task's notes.
 
+## The tabs
+
+The switcher at the top carries four sections:
+
+| tab | what it holds |
+|---|---|
+| «المهام» | the employees' task board |
+| «التتبع الزمني» | tracking certificates, with the three stages |
+| «التصالحات» | reconciliation files, on a task board of their own |
+| «التراخيص» | licences, on a task board of their own |
+
+«المهام», «التصالحات» and «التراخيص» are the same board: same card, same status
+colours, same notes, same add/edit/delete and «+ يوم». Each keeps a separate
+list, so nothing is shared between them. A task row carries a `board` column
+(`tasks`, `cases`, `licenses`) and the page asks for one board at a time
+(`/api/state?board=cases`); rows written before that column existed belong to
+«المهام». The monthly report counts the employees' board only.
+
 ## Run it locally
 
 ```bash

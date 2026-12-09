@@ -56,6 +56,13 @@ UPDATE tasks SET day = created_at::date WHERE day IS NULL;
 UPDATE tasks SET current_day = GREATEST(day, COALESCE(done_day, day)) WHERE current_day IS NULL;
 `
 
+// boardSchemaSQL splits the task table into the two boards. Older rows were all
+// on the employees' board, so the column defaults to «tasks».
+const boardSchemaSQL = `
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS board TEXT NOT NULL DEFAULT 'tasks';
+CREATE INDEX IF NOT EXISTS tasks_board_idx ON tasks(board, day);
+`
+
 func newPGStore(dsn string) (*pgStore, error) {
 	db, err := sql.Open("pgx", dsn)
 	if err != nil {
@@ -68,7 +75,7 @@ func newPGStore(dsn string) (*pgStore, error) {
 		db.Close()
 		return nil, err
 	}
-	if _, err := db.Exec(schemaSQL + trackingSchemaSQL + notesSchemaSQL); err != nil {
+	if _, err := db.Exec(schemaSQL + trackingSchemaSQL + notesSchemaSQL + boardSchemaSQL); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -185,13 +192,13 @@ func (s *pgStore) PruneSessions(now time.Time) error {
 const taskColumns = `id,assignee_id,assignee,title,details,
 	to_char(start_date,'YYYY-MM-DD'),to_char(end_date,'YYYY-MM-DD'),
 	to_char(day,'YYYY-MM-DD'),to_char(current_day,'YYYY-MM-DD'),COALESCE(to_char(done_day,'YYYY-MM-DD'),''),
-	done,created_at,updated_at,created_by`
+	done,created_at,updated_at,created_by,board`
 
 func scanTask(sc interface{ Scan(...any) error }) (Task, error) {
 	var t Task
 	err := sc.Scan(&t.ID, &t.AssigneeID, &t.Assignee, &t.Title, &t.Details,
 		&t.Start, &t.End, &t.Day, &t.CurrentDay, &t.DoneAt,
-		&t.Done, &t.CreatedAt, &t.UpdatedAt, &t.CreatedBy)
+		&t.Done, &t.CreatedAt, &t.UpdatedAt, &t.CreatedBy, &t.Board)
 	return t, err
 }
 
@@ -213,17 +220,12 @@ func (s *pgStore) ListTasks() ([]Task, error) {
 }
 
 func (s *pgStore) CreateTask(t Task) (Task, error) {
-	err := s.db.QueryRow(`INSERT INTO tasks (id,assignee_id,assignee,title,details,start_date,end_date,day,current_day,done,created_at,updated_at,created_by)
-		VALUES ($1,$2,$3,$4,$5,$6::date,$7::date,$8::date,$9::date,$10,$11,$12,$13)
+	row := s.db.QueryRow(`INSERT INTO tasks (id,assignee_id,assignee,title,details,start_date,end_date,day,current_day,done,created_at,updated_at,created_by,board)
+		VALUES ($1,$2,$3,$4,$5,$6::date,$7::date,$8::date,$9::date,$10,$11,$12,$13,$14)
 		RETURNING `+taskColumns,
 		t.ID, t.AssigneeID, t.Assignee, t.Title, t.Details, t.Start, t.End,
-		t.Day, t.CurrentDay, t.Done, t.CreatedAt, t.UpdatedAt, t.CreatedBy).Scan(
-		&t.ID, &t.AssigneeID, &t.Assignee, &t.Title, &t.Details, &t.Start, &t.End,
-		&t.Day, &t.CurrentDay, &t.DoneAt, &t.Done, &t.CreatedAt, &t.UpdatedAt, &t.CreatedBy)
-	if err != nil {
-		return Task{}, err
-	}
-	return t, nil
+		t.Day, t.CurrentDay, t.Done, t.CreatedAt, t.UpdatedAt, t.CreatedBy, t.Board)
+	return scanTask(row)
 }
 
 func (s *pgStore) UpdateTask(in Task) (Task, error) {

@@ -631,3 +631,18 @@ button.stage.off:hover{box-shadow:0 6px 16px rgba(224,0,0,.36)}
 #stats .stat:focus-visible{outline:none;box-shadow:0 0 0 2px #fff,0 0 0 4px var(--navy)}
 #stats .stat.is-on{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--navy),0 12px 26px rgba(10,22,38,.24)}
 #stats .stat.is-on b{text-shadow:0 1px 2px rgba(0,0,0,.18)}
+
+/* ---------- التصالحات and التراخيص live in the same pill switcher ---------- */
+.tab{display:inline-flex;align-items:center;gap:7px}
+.tab svg{width:16px;height:16px;flex:0 0 16px}
+@media (max-width:760px){
+  .tabs{flex-wrap:wrap;gap:6px}
+  .tab{padding:8px 11px;font-size:13px}
+  .tab svg{width:15px;height:15px;flex:0 0 15px}
+}
+
+@media (max-width:520px){
+  .tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .tab{justify-content:center;padding:9px 6px;font-size:12.5px}
+  .tab svg{width:14px;height:14px;flex:0 0 14px}
+}

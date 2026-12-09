@@ -71,12 +71,12 @@
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
         </div>
         <div class="brand-text">
-          <h1>متابعة مهام الموظفين</h1>
+          <h1 id="brandTitle">متابعة مهام الموظفين</h1>
           <p id="brandSub">لكل يوم صفحة، وما لم يكتمل ينتقل تلقائيًا إلى اليوم التالي.</p>
         </div>
       </div>
       <div class="top-actions">
-        <button id="btnNew" class="btn primary" hidden><span class="plus">+</span> مهمة جديدة</button>
+        <button id="btnNew" class="btn primary" hidden><span class="plus">+</span> <span id="btnNewLabel">مهمة جديدة</span></button>
         <div class="user-menu">
           <button id="btnUser" class="btn ghost-light" aria-haspopup="menu" aria-expanded="false">
             <span class="avatar" id="userAvatar">م</span>
@@ -98,6 +98,14 @@
   <nav class="tabs wrap" aria-label="الأقسام">
       <button class="tab is-on" data-tab="tasks">المهام</button>
       <button class="tab" data-tab="tracking">التتبع الزمني</button>
+      <button class="tab" data-tab="cases">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9.5 14.5l2 2 3.5-4"/></svg>
+        التصالحات
+      </button>
+      <button class="tab" data-tab="licenses">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="9" r="5"/><path d="M9 13.5 8 21l4-2 4 2-1-7.5"/></svg>
+        التراخيص
+      </button>
     </nav>
   <main class="wrap">
     <div class="daybar" id="daybar">
@@ -130,7 +138,7 @@
     </div>
 
     <div class="list-head">
-      <h2>مهام اليوم</h2>
+      <h2 id="listTitle">مهام اليوم</h2>
       <span id="listCount" class="list-count"></span>
     </div>
     <div id="list" class="list"></div>
@@ -165,6 +173,14 @@
   <nav class="tabs wrap" aria-label="الأقسام">
       <button class="tab" data-tab="tasks">المهام</button>
       <button class="tab is-on" data-tab="tracking">التتبع الزمني</button>
+      <button class="tab" data-tab="cases">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9.5 14.5l2 2 3.5-4"/></svg>
+        التصالحات
+      </button>
+      <button class="tab" data-tab="licenses">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="9" r="5"/><path d="M9 13.5 8 21l4-2 4 2-1-7.5"/></svg>
+        التراخيص
+      </button>
     </nav>
 
   <main class="wrap">
@@ -264,7 +280,7 @@
         <select id="fAssignee"></select>
       </div>
       <div class="field">
-        <label for="fTitle">اسم المهمة</label>
+        <label for="fTitle" id="fTitleLabel">اسم المهمة</label>
         <input id="fTitle" autocomplete="off" placeholder="مثال: مراجعة ملف التصاريح">
       </div>
       <div class="row">
@@ -279,7 +295,7 @@
       </div>
       <p class="hint" id="taskDayNote"></p>
       <div class="field">
-        <label for="fDetails">تفاصيل المهمة <span class="opt">(اختياري)</span></label>
+        <label for="fDetails"><span id="fDetailsLabel">تفاصيل المهمة</span> <span class="opt">(اختياري)</span></label>
         <textarea id="fDetails" rows="3" placeholder="اكتب المطلوب بدقة…"></textarea>
       </div>
       <p class="form-error" id="taskError" hidden></p>
