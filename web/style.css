@@ -651,3 +651,17 @@ button.stage.off:hover{box-shadow:0 6px 16px rgba(224,0,0,.36)}
    empty list, not for a missing sentence inside a card */
 .detail-line.empty{background:none;border:0;border-radius:0;padding:0;text-align:start;color:var(--ink-3)}
 .detail-line.empty::before{content:none}
+
+/* ---------- one colour per tab ----------
+   Each pill carries its own hue: the icon and the label take it while the tab
+   is idle, and the pill fills with it when the tab is the one on screen. */
+.tab{background:var(--tab-soft,#fff);color:var(--tab,#14304a);
+  border:1.5px solid var(--tab-line,#dfe6ee);box-shadow:none}
+.tab:hover{background:var(--tab-soft,#fff);border-color:var(--tab,#14304a)}
+.tab.is-on{background:var(--tab,#14304a);color:#fff;border-color:var(--tab,#14304a);
+  box-shadow:0 6px 16px -6px rgba(10,22,38,.45)}
+.tab.is-on:hover{background:var(--tab,#14304a)}
+.tab[data-tab="tasks"]{--tab:#14304a;--tab-soft:#eef3f8;--tab-line:#c3d3e2}
+.tab[data-tab="tracking"]{--tab:#9a6200;--tab-soft:#fff7e6;--tab-line:#eccf8a}
+.tab[data-tab="cases"]{--tab:#0f7a58;--tab-soft:#e9f8f1;--tab-line:#a8e2cb}
+.tab[data-tab="licenses"]{--tab:#6b3fa0;--tab-soft:#f4eefb;--tab-line:#d9c8ee}
