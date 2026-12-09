@@ -13,6 +13,11 @@ dates the manager sets:
 | خلصت (done) | green | someone pressed «تم التنفيذ» |
 | متأخرة (late) | red | the end date has passed and it is not done |
 
+The four tiles at the top of the board are also the status filter: press
+«مهام اليوم» to see every task of the day, or «قيد التنفيذ» / «متأخرة» /
+«مكتملة» to see only that state. The chosen tile is ringed and the chip row
+under it follows along, so either control shows the same filter.
+
 The manager creates and edits tasks and manages accounts. An employee can mark
 their own tasks done. Nobody else can change anything.
 

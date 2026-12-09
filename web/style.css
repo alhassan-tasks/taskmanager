@@ -621,3 +621,13 @@ button.stage.off:hover{box-shadow:0 6px 16px rgba(224,0,0,.36)}
   .note-del{padding:4px 6px;font-size:12px}
   .notes-list{max-height:48vh}
 }
+
+/* the four summary tiles double as the status filter: the chosen one stays
+   bright and ringed in gold, the other three step back */
+#stats .stat{font:inherit;text-align:start;cursor:pointer;
+  transition:opacity .16s ease,box-shadow .16s ease,transform .08s ease}
+#stats .stat:hover{box-shadow:0 10px 24px rgba(10,22,38,.2)}
+#stats .stat:active{transform:translateY(1px)}
+#stats .stat:focus-visible{outline:none;box-shadow:0 0 0 2px #fff,0 0 0 4px var(--navy)}
+#stats .stat.is-on{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--navy),0 12px 26px rgba(10,22,38,.24)}
+#stats .stat.is-on b{text-shadow:0 1px 2px rgba(0,0,0,.18)}

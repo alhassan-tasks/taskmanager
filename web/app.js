@@ -207,7 +207,11 @@ function visibleTasks() {
   const q = F.q.trim().toLowerCase();
   const list = S.tasks.filter((t) => {
     if (F.emp && t.assigneeId !== F.emp) return false;
-    if (F.status && statusOf(t) !== F.status) return false;
+    if (F.status === 'active') {
+      // «قيد التنفيذ» covers the running tasks and the ones that have not started yet
+      const st = statusOf(t);
+      if (st !== 'active' && st !== 'soon') return false;
+    } else if (F.status && statusOf(t) !== F.status) return false;
     if (q) {
       const hay = `${t.title} ${t.assignee} ${t.details}`.toLowerCase();
       if (!hay.includes(q)) return false;
@@ -239,12 +243,17 @@ function render() {
     c[statusOf(t)]++;
     if (t.day < S.day && !t.done) c.carried++;
   });
-  const box = (cls, num, label) => `<div class="stat ${cls}"><b>${num}</b><span>${label}</span></div>`;
+  // the four tiles are also the status filter: each one is a button for the state it counts
+  const box = (cls, num, label, stat) => {
+    const on = F.status === stat;
+    return `<button type="button" class="stat ${cls}${on ? ' is-on' : ''}" data-stat="${stat}" aria-pressed="${on}"><b>${num}</b><span>${label}</span></button>`;
+  };
   $('stats').innerHTML =
-    box('', S.tasks.length, 'مهام اليوم') +
-    box('s-active', c.active + c.soon, 'قيد التنفيذ') +
-    box('s-late', c.late, 'متأخرة') +
-    box('s-done', c.done, 'مكتملة');
+    box('', S.tasks.length, 'مهام اليوم', '') +
+    box('s-active', c.active + c.soon, 'قيد التنفيذ', 'active') +
+    box('s-late', c.late, 'متأخرة', 'late') +
+    box('s-done', c.done, 'مكتملة', 'done');
+  syncFilters();
 
   const sel = $('empFilter');
   const names = activeUsers();
@@ -252,6 +261,16 @@ function render() {
     names.map((u) => `<option value="${esc(u.id)}"${u.id === F.emp ? ' selected' : ''}>${esc(u.name)}</option>`).join('');
 
   renderList();
+}
+
+/* one filter state shown in two places: the tiles at the top and the chips under them */
+function syncFilters() {
+  [...$('chips').children].forEach((x) => x.classList.toggle('is-on', x.dataset.status === F.status));
+  document.querySelectorAll('#stats .stat').forEach((b) => {
+    const on = b.dataset.stat === F.status;
+    b.classList.toggle('is-on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
 }
 
 function renderList() {
@@ -860,12 +879,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
   $('empFilter').addEventListener('change', (e) => { F.emp = e.target.value; renderList(); });
   $('search').addEventListener('input', (e) => { F.q = e.target.value; renderList(); });
+  const setStatus = (status) => { F.status = status; syncFilters(); renderList(); };
   $('chips').addEventListener('click', (e) => {
     const c = e.target.closest('.chip');
     if (!c) return;
-    F.status = c.dataset.status;
-    [...$('chips').children].forEach((x) => x.classList.toggle('is-on', x === c));
-    renderList();
+    setStatus(c.dataset.status);
+  });
+  $('stats').addEventListener('click', (e) => {
+    const b = e.target.closest('.stat');
+    if (!b || typeof b.dataset.stat !== 'string') return;
+    setStatus(b.dataset.stat);
   });
 
 
