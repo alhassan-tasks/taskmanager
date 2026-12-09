@@ -228,6 +228,33 @@ func (s *fileStore) SetDone(id string, done bool, day string) (Task, error) {
 			t.Done = done
 			if done {
 				t.DoneAt = day
+				t.Progress = 100
+			} else {
+				t.DoneAt = ""
+				if t.Progress >= 100 {
+					t.Progress = 90
+				}
+			}
+			if t.CurrentDay < day {
+				t.CurrentDay = day
+			}
+			t.UpdatedAt = time.Now()
+			return *t, s.saveLocked()
+		}
+	}
+	return Task{}, errNotFound
+}
+
+func (s *fileStore) SetProgress(id string, progress int, day string) (Task, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.data.Tasks {
+		if s.data.Tasks[i].ID == id {
+			t := &s.data.Tasks[i]
+			t.Progress = progress
+			t.Done = progress >= 100
+			if t.Done {
+				t.DoneAt = day
 			} else {
 				t.DoneAt = ""
 			}

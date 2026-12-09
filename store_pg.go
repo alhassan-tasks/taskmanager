@@ -63,6 +63,12 @@ ALTER TABLE tasks ADD COLUMN IF NOT EXISTS board TEXT NOT NULL DEFAULT 'tasks';
 CREATE INDEX IF NOT EXISTS tasks_board_idx ON tasks(board, day);
 `
 
+// progressSchemaSQL adds the completion percentage every task carries.
+const progressSchemaSQL = `
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS progress INTEGER NOT NULL DEFAULT 0;
+UPDATE tasks SET progress = 100 WHERE done = true AND progress = 0;
+`
+
 func newPGStore(dsn string) (*pgStore, error) {
 	db, err := sql.Open("pgx", dsn)
 	if err != nil {
@@ -75,7 +81,7 @@ func newPGStore(dsn string) (*pgStore, error) {
 		db.Close()
 		return nil, err
 	}
-	if _, err := db.Exec(schemaSQL + trackingSchemaSQL + notesSchemaSQL + boardSchemaSQL); err != nil {
+	if _, err := db.Exec(schemaSQL + trackingSchemaSQL + notesSchemaSQL + boardSchemaSQL + progressSchemaSQL); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -192,13 +198,13 @@ func (s *pgStore) PruneSessions(now time.Time) error {
 const taskColumns = `id,assignee_id,assignee,title,details,
 	to_char(start_date,'YYYY-MM-DD'),to_char(end_date,'YYYY-MM-DD'),
 	to_char(day,'YYYY-MM-DD'),to_char(current_day,'YYYY-MM-DD'),COALESCE(to_char(done_day,'YYYY-MM-DD'),''),
-	done,created_at,updated_at,created_by,board`
+	done,created_at,updated_at,created_by,board,progress`
 
 func scanTask(sc interface{ Scan(...any) error }) (Task, error) {
 	var t Task
 	err := sc.Scan(&t.ID, &t.AssigneeID, &t.Assignee, &t.Title, &t.Details,
 		&t.Start, &t.End, &t.Day, &t.CurrentDay, &t.DoneAt,
-		&t.Done, &t.CreatedAt, &t.UpdatedAt, &t.CreatedBy, &t.Board)
+		&t.Done, &t.CreatedAt, &t.UpdatedAt, &t.CreatedBy, &t.Board, &t.Progress)
 	return t, err
 }
 
@@ -220,18 +226,18 @@ func (s *pgStore) ListTasks() ([]Task, error) {
 }
 
 func (s *pgStore) CreateTask(t Task) (Task, error) {
-	row := s.db.QueryRow(`INSERT INTO tasks (id,assignee_id,assignee,title,details,start_date,end_date,day,current_day,done,created_at,updated_at,created_by,board)
-		VALUES ($1,$2,$3,$4,$5,$6::date,$7::date,$8::date,$9::date,$10,$11,$12,$13,$14)
+	row := s.db.QueryRow(`INSERT INTO tasks (id,assignee_id,assignee,title,details,start_date,end_date,day,current_day,done,created_at,updated_at,created_by,board,progress)
+		VALUES ($1,$2,$3,$4,$5,$6::date,$7::date,$8::date,$9::date,$10,$11,$12,$13,$14,$15)
 		RETURNING `+taskColumns,
 		t.ID, t.AssigneeID, t.Assignee, t.Title, t.Details, t.Start, t.End,
-		t.Day, t.CurrentDay, t.Done, t.CreatedAt, t.UpdatedAt, t.CreatedBy, t.Board)
+		t.Day, t.CurrentDay, t.Done, t.CreatedAt, t.UpdatedAt, t.CreatedBy, t.Board, t.Progress)
 	return scanTask(row)
 }
 
 func (s *pgStore) UpdateTask(in Task) (Task, error) {
 	row := s.db.QueryRow(`UPDATE tasks SET assignee_id=$2, assignee=$3, title=$4, details=$5,
-		start_date=$6::date, end_date=$7::date, updated_at=$8 WHERE id=$1 RETURNING `+taskColumns,
-		in.ID, in.AssigneeID, in.Assignee, in.Title, in.Details, in.Start, in.End, in.UpdatedAt)
+		start_date=$6::date, end_date=$7::date, updated_at=$8, progress=$9 WHERE id=$1 RETURNING `+taskColumns,
+		in.ID, in.AssigneeID, in.Assignee, in.Title, in.Details, in.Start, in.End, in.UpdatedAt, in.Progress)
 	t, err := scanTask(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Task{}, errNotFound
@@ -241,10 +247,27 @@ func (s *pgStore) UpdateTask(in Task) (Task, error) {
 
 func (s *pgStore) SetDone(id string, done bool, day string) (Task, error) {
 	row := s.db.QueryRow(`UPDATE tasks SET done=$2,
+		progress = CASE WHEN $2::boolean THEN 100 ELSE LEAST(progress, 90) END,
 		done_day = CASE WHEN $2::boolean THEN $3::date ELSE NULL END,
 		current_day = GREATEST(COALESCE(current_day, day), $3::date),
 		updated_at=now()
 		WHERE id=$1 RETURNING `+taskColumns, id, done, day)
+	t, err := scanTask(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Task{}, errNotFound
+	}
+	return t, err
+}
+
+// SetProgress moves a task along the ten-point scale. The percentage owns the
+// done flag: 100 finishes the task, anything below it opens it again.
+func (s *pgStore) SetProgress(id string, progress int, day string) (Task, error) {
+	row := s.db.QueryRow(`UPDATE tasks SET progress=$2,
+		done = ($2 >= 100),
+		done_day = CASE WHEN $2 >= 100 THEN $3::date ELSE NULL END,
+		current_day = GREATEST(COALESCE(current_day, day), $3::date),
+		updated_at=now()
+		WHERE id=$1 RETURNING `+taskColumns, id, progress, day)
 	t, err := scanTask(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Task{}, errNotFound

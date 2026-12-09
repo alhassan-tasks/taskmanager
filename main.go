@@ -291,34 +291,60 @@ func validDay(d string) bool {
 	return err == nil
 }
 
+// taskInput is what the form posts. Progress is a pointer so a request that
+// does not mention it leaves the stored percentage alone: the «+ يوم» button
+// and older pages send the other fields only.
+type taskInput struct {
+	AssigneeID string `json:"assigneeId"`
+	Title      string `json:"title"`
+	Details    string `json:"details"`
+	Start      string `json:"start"`
+	End        string `json:"end"`
+	Day        string `json:"day"`
+	Board      string `json:"board"`
+	Progress   *int   `json:"progress"`
+}
+
+func (in taskInput) task() Task {
+	return Task{
+		AssigneeID: in.AssigneeID, Title: in.Title, Details: in.Details,
+		Start: in.Start, End: in.End, Day: in.Day, Board: in.Board,
+	}
+}
+
 func (a *app) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 	me, ok := a.requireManager(w, r)
 	if !ok {
 		return
 	}
-	var in Task
+	var in taskInput
 	if !decode(w, r, &in) {
 		return
 	}
-	cleanTask(&in)
-	if msg := validateTask(&in); msg != "" {
+	form := in.task()
+	cleanTask(&form)
+	if msg := validateTask(&form); msg != "" {
 		fail(w, http.StatusBadRequest, msg)
 		return
 	}
-	assignee, err := a.store.UserByID(in.AssigneeID)
+	assignee, err := a.store.UserByID(form.AssigneeID)
 	if err != nil {
 		fail(w, http.StatusBadRequest, "هذا الموظف غير موجود")
 		return
 	}
 	now := time.Now()
-	day := in.Day
+	day := form.Day
 	if !validDay(day) {
 		day = a.today()
 	}
+	progress := 0
+	if in.Progress != nil {
+		progress = clampProgress(*in.Progress)
+	}
 	t := Task{
-		ID: newID(), Board: taskBoard(in), AssigneeID: assignee.ID, Assignee: assignee.Name,
-		Title: in.Title, Details: in.Details, Start: in.Start, End: in.End,
-		Day: day, CurrentDay: day,
+		ID: newID(), Board: taskBoard(form), AssigneeID: assignee.ID, Assignee: assignee.Name,
+		Title: form.Title, Details: form.Details, Start: form.Start, End: form.End,
+		Day: day, CurrentDay: day, Progress: progress,
 		CreatedAt: now, UpdatedAt: now, CreatedBy: me.ID,
 	}
 	saved, err := a.store.CreateTask(t)
@@ -351,28 +377,42 @@ func (a *app) handleUpdateTask(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "المهمة غير موجودة")
 		return
 	}
-	var in Task
+	var in taskInput
 	if !decode(w, r, &in) {
 		return
 	}
-	cleanTask(&in)
-	if msg := validateTask(&in); msg != "" {
+	form := in.task()
+	cleanTask(&form)
+	if msg := validateTask(&form); msg != "" {
 		fail(w, http.StatusBadRequest, msg)
 		return
 	}
-	assignee, err := a.store.UserByID(in.AssigneeID)
+	assignee, err := a.store.UserByID(form.AssigneeID)
 	if err != nil {
 		fail(w, http.StatusBadRequest, "هذا الموظف غير موجود")
 		return
 	}
 	cur.AssigneeID = assignee.ID
 	cur.Assignee = assignee.Name
-	cur.Title = in.Title
-	cur.Details = in.Details
-	cur.Start = in.Start
-	cur.End = in.End
+	cur.Title = form.Title
+	cur.Details = form.Details
+	cur.Start = form.Start
+	cur.End = form.End
+	if in.Progress != nil {
+		cur.Progress = clampProgress(*in.Progress)
+	}
 	cur.UpdatedAt = time.Now()
 	saved, err := a.store.UpdateTask(*cur)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "تعذّر حفظ التعديل")
+		return
+	}
+	// the percentage owns the done flag, so an edit to 100 finishes the task
+	if saved.Progress >= 100 && !saved.Done {
+		saved, err = a.store.SetDone(saved.ID, true, a.today())
+	} else if saved.Progress < 100 && saved.Done {
+		saved, err = a.store.SetDone(saved.ID, false, a.today())
+	}
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "تعذّر حفظ التعديل")
 		return
@@ -415,6 +455,49 @@ func (a *app) handleDone(w http.ResponseWriter, r *http.Request) {
 	saved, err := a.store.SetDone(id, in.Done, a.today())
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "تعذّر الحفظ")
+		return
+	}
+	writeJSON(w, http.StatusOK, saved)
+}
+
+// handleProgress moves a task along the ten-point scale: the «+10%» and
+// «تم 100%» buttons post here. Reaching 100 marks it done, exactly like
+// «تسجيل الإنجاز», and stepping back down below 100 opens it again.
+func (a *app) handleProgress(w http.ResponseWriter, r *http.Request) {
+	me, ok := a.requireUser(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Progress int `json:"progress"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	id := r.PathValue("id")
+	tasks, err := a.store.ListTasks()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "حدثت مشكلة في قاعدة البيانات")
+		return
+	}
+	var cur *Task
+	for i := range tasks {
+		if tasks[i].ID == id {
+			cur = &tasks[i]
+			break
+		}
+	}
+	if cur == nil {
+		fail(w, http.StatusNotFound, "المهمة غير موجودة")
+		return
+	}
+	if me.Role != RoleManager && cur.AssigneeID != me.ID {
+		fail(w, http.StatusForbidden, "هذه المهمة ليست مسندة إليك")
+		return
+	}
+	saved, err := a.store.SetProgress(id, clampProgress(in.Progress), a.today())
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "تعذّر حفظ نسبة الإنجاز")
 		return
 	}
 	writeJSON(w, http.StatusOK, saved)
@@ -653,6 +736,7 @@ func main() {
 	mux.HandleFunc("POST /api/tasks", a.handleCreateTask)
 	mux.HandleFunc("PUT /api/tasks/{id}", a.handleUpdateTask)
 	mux.HandleFunc("POST /api/tasks/{id}/done", a.handleDone)
+	mux.HandleFunc("POST /api/tasks/{id}/progress", a.handleProgress)
 	mux.HandleFunc("DELETE /api/tasks/{id}", a.handleDeleteTask)
 	mux.HandleFunc("GET /api/tasks/{id}/notes", a.handleNotesList)
 	mux.HandleFunc("POST /api/tasks/{id}/notes", a.handleNoteCreate)

@@ -405,6 +405,7 @@ function renderList() {
     const details = t.details
       ? `<p class="detail-line">${esc(t.details)}</p>`
       : `<p class="detail-line empty">لا توجد تفاصيل مكتوبة</p>`;
+    const prog = Math.max(0, Math.min(100, t.progress || 0));
 
     let tags = '';
     if (carriedDays > 0) {
@@ -418,9 +419,13 @@ function renderList() {
       ? `<button class="btn ghost sm" data-act="notes" data-id="${t.id}">ملاحظات${t.notesCount ? ` (${t.notesCount})` : ''}</button>`
       : '';
     if (canDone && !movedOn) {
-      actions += t.done
-        ? `<button class="btn undo sm" data-act="undone" data-id="${t.id}">تراجع عن الإنجاز</button>`
-        : `<button class="btn ok sm" data-act="done" data-id="${t.id}">تسجيل الإنجاز</button>`;
+      if (prog >= 100) {
+        actions += `<button class="btn undo sm" data-act="step" data-id="${t.id}" data-to="90" title="الرجوع خطوة إلى 90%">−10%</button>`;
+      } else {
+        if (prog > 0) actions += `<button class="btn ghost sm" data-act="step" data-id="${t.id}" data-to="${prog - 10}">−10%</button>`;
+        actions += `<button class="btn ghost sm" data-act="step" data-id="${t.id}" data-to="${prog + 10}">+10%</button>`;
+        actions += `<button class="btn ok sm" data-act="step" data-id="${t.id}" data-to="100">تم 100%</button>`;
+      }
     }
     if (S.isManager) {
       if (!t.done && !movedOn) {
@@ -440,6 +445,10 @@ function renderList() {
           </div>
           ${details}
           <p class="hintline">${esc(hintText(t))}</p>
+          <div class="prog" title="نسبة الإنجاز ${prog}%">
+            <span class="prog-track"><i style="width:${prog}%"></i></span>
+            <b class="prog-num">${prog}%</b>
+          </div>
         </div>
         <div class="emp-box role-${role}">
           <div class="emp-top"><i class="emp-ava" aria-hidden="true">${esc((t.assignee || '؟').trim().charAt(0))}</i><b class="emp-name">${esc(t.assignee)}</b></div>
@@ -471,6 +480,9 @@ function openTask(task) {
   $('fStart').value = task ? task.start : S.day;
   $('fEnd').value = task ? task.end : addDays(S.day, 7);
   $('fDetails').value = task ? task.details : '';
+  $('fProgress').innerHTML = Array.from({ length: 11 }, (_, i) => i * 10)
+    .map((p) => `<option value="${p}">${p}%${p === 100 ? ' — مكتملة' : ''}</option>`).join('');
+  $('fProgress').value = String(task ? (task.progress || 0) : 0);
   $('taskDayNote').textContent = task
     ? `${B().addedOn} ${fmtDate(task.day)}${task.day < S.day ? '، وهو مُرحَّل إلى اليوم المعروض' : ''}.`
     : `${B().willAdd} ${fmtDate(S.day)}.`;
@@ -493,6 +505,7 @@ async function submitTask(e) {
     start: $('fStart').value,
     end: $('fEnd').value,
     details: $('fDetails').value.trim(),
+    progress: Number($('fProgress').value || 0),
     day: S.day,
     board: BOARD,
   };
@@ -954,13 +967,18 @@ document.addEventListener('DOMContentLoaded', () => {
     const t = S.tasks.find((x) => x.id === id);
     if (!t) return;
     try {
-      if (b.dataset.act === 'done' || b.dataset.act === 'undone') {
+      if (b.dataset.act === 'step') {
+        const to = Number(b.dataset.to);
+        await api('POST', `/api/tasks/${id}/progress`, { progress: to });
+        await loadState(true);
+        if (to >= 100) toast('تم إنجاز المهمة 100%');
+      } else if (b.dataset.act === 'done' || b.dataset.act === 'undone') {
         await api('POST', `/api/tasks/${id}/done`, { done: b.dataset.act === 'done' });
         await loadState(true);
       } else if (b.dataset.act === 'plusday') {
         await api('PUT', `/api/tasks/${id}`, {
           assigneeId: t.assigneeId, title: t.title, details: t.details,
-          start: t.start, end: addDays(t.end, 1), day: t.day,
+          start: t.start, end: addDays(t.end, 1), day: t.day, progress: t.progress || 0,
         });
         await loadState(true);
         toast(`تم تأجيل الموعد النهائي إلى ${fmtDate(addDays(t.end, 1))}`);

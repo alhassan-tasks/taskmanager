@@ -665,3 +665,15 @@ button.stage.off:hover{box-shadow:0 6px 16px rgba(224,0,0,.36)}
 .tab[data-tab="tracking"]{--tab:#9a6200;--tab-soft:#fff7e6;--tab-line:#eccf8a}
 .tab[data-tab="cases"]{--tab:#0f7a58;--tab-soft:#e9f8f1;--tab-line:#a8e2cb}
 .tab[data-tab="licenses"]{--tab:#6b3fa0;--tab-soft:#f4eefb;--tab-line:#d9c8ee}
+
+/* ------------------------- progress on every card ------------------------- */
+.prog{display:flex;align-items:center;gap:10px;margin-top:10px}
+.prog-track{flex:1;max-width:280px;height:8px;border-radius:99px;background:#e6edf4;overflow:hidden;box-shadow:inset 0 1px 2px rgba(16,32,52,.08)}
+.prog-track i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#14304a,#2f7d8c);transition:width .25s ease}
+.prog-num{font-size:12.5px;font-weight:700;color:#40566c;min-width:36px;text-align:left;font-variant-numeric:tabular-nums}
+.card.st-done .prog-track{background:rgba(255,255,255,.24);box-shadow:none}
+.card.st-done .prog-track i{background:#fff}
+.card.st-done .prog-num{color:#fff}
+.card.st-late .prog-track i{background:linear-gradient(90deg,#8d1f1f,#c94a4a)}
+.card.st-late .prog-num{color:#8d1f1f}
+@media(max-width:640px){.prog-track{max-width:none}.prog{margin-top:8px}}

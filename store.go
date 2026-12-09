@@ -53,6 +53,7 @@ type Task struct {
 	CurrentDay string    `json:"currentDay"` // last day it is present (moves with carry-over)
 	Done       bool      `json:"done"`
 	DoneAt     string    `json:"doneAt,omitempty"` // the day it was completed
+	Progress   int       `json:"progress"`         // how far it got: 0..100 in steps of ten
 	NotesCount int       `json:"notesCount"`       // how many notes the task carries
 	CreatedAt  time.Time `json:"createdAt"`
 	UpdatedAt  time.Time `json:"updatedAt"`
@@ -90,6 +91,7 @@ type Store interface {
 	CreateTask(t Task) (Task, error)
 	UpdateTask(t Task) (Task, error)
 	SetDone(id string, done bool, day string) (Task, error)
+	SetProgress(id string, progress int, day string) (Task, error)
 	DeleteTask(id string) error
 	ListNotes(taskID string) ([]Note, error)
 	CreateNote(n Note) (Note, error)
@@ -116,6 +118,17 @@ func newID() string {
 }
 
 func normalizeEmail(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
+
+// clampProgress keeps a percentage on the ten-point scale the cards use.
+func clampProgress(p int) int {
+	if p <= 0 {
+		return 0
+	}
+	if p >= 100 {
+		return 100
+	}
+	return ((p + 5) / 10) * 10
+}
 
 func cleanTask(t *Task) {
 	t.Title = strings.TrimSpace(t.Title)
