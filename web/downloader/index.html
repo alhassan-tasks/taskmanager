@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14304a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>NILE SAVE — تحميل الفيديوهات</title>
+<link rel="manifest" href="/downloader/manifest.json">
+<link rel="icon" href="/downloader/icon-192.png">
+<link rel="apple-touch-icon" href="/downloader/icon-192.png">
+<link rel="stylesheet" href="/downloader/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wrap topbar-in">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3v12"/><path d="m6.5 10.5 5.5 5.5 5.5-5.5"/><path d="M4 20h16"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <h1>NILE SAVE</h1>
+        <p>تحميل الفيديوهات والملفات</p>
+      </div>
+    </div>
+    <button id="installBtn" class="btn ghost-light" type="button" hidden>أضف للشاشة</button>
+  </div>
+</header>
+
+<nav class="tabs wrap" role="tablist" aria-label="أقسام التطبيق">
+  <button class="tab navy active" type="button" role="tab" data-tab="link" aria-selected="true">تحميل برابط</button>
+  <button class="tab gold" type="button" role="tab" data-tab="browse" aria-selected="false">المتصفح</button>
+  <button class="tab green" type="button" role="tab" data-tab="lib" aria-selected="false">المكتبة <span class="count" id="libCount">0</span></button>
+</nav>
+
+<main class="wrap">
+
+  <!-- ============ 1. رابط مباشر ============ -->
+  <section class="panel" id="panel-link" role="tabpanel">
+    <div class="card">
+      <h2>حطّ الرابط هنا</h2>
+      <p class="hint">رابط ملف فيديو أو صوت مباشر (mp4، webm، m3u8)، أو رابط صفحة عايز تنزّل منها.</p>
+      <div class="input-row">
+        <input id="urlInput" dir="ltr" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://example.com/video.mp4" aria-label="رابط التحميل">
+        <button id="pasteBtn" class="btn ghost icon-btn" type="button" title="لصق">لصق</button>
+      </div>
+      <button id="goBtn" class="btn primary wide" type="button">تحميل</button>
+
+      <div id="qualities" class="qualities" hidden>
+        <p class="qualities-title">اختار الجودة</p>
+        <div id="qualityList" class="quality-list"></div>
+      </div>
+
+      <div id="progLinkHost"></div>
+
+      <div id="foundInline" class="found" hidden></div>
+    </div>
+  </section>
+
+  <!-- ============ 2. المتصفح ============ -->
+  <section class="panel" id="panel-browse" role="tabpanel" hidden>
+    <div class="card">
+      <h2>افتح صفحة وهات منها الميديا</h2>
+      <p class="hint">اكتب رابط أي صفحة، والتطبيق يدوّر على ملفات الفيديو والصوت اللي فيها.</p>
+      <div class="input-row">
+        <input id="pageInput" dir="ltr" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://example.com/page" aria-label="رابط الصفحة">
+        <button id="openPageBtn" class="btn ghost icon-btn" type="button" title="افتح الصفحة">فتح</button>
+      </div>
+      <button id="scanBtn" class="btn gold wide" type="button">دوّر على الملفات</button>
+      <p class="scan-state" id="scanState" hidden></p>
+      <div id="found" class="found" hidden></div>
+    </div>
+  </section>
+
+  <!-- ============ 3. المكتبة ============ -->
+  <section class="panel" id="panel-lib" role="tabpanel" hidden>
+    <div class="card">
+      <div class="lib-head">
+        <h2>اللي نزّلته</h2>
+        <span class="lib-size" id="libSize"></span>
+      </div>
+      <p class="hint">كل ملف بيفضل محفوظ جوه التطبيق: تشغّله، تبعته، أو تمسحه من هنا.</p>
+      <div id="libList" class="lib-list"></div>
+      <div id="libEmpty" class="empty" hidden>
+        <div class="empty-ico" aria-hidden="true">↓</div>
+        <p>لسه مفيش حاجة. ابدأ من «تحميل برابط».</p>
+      </div>
+    </div>
+  </section>
+
+  <p class="foot-note">التطبيق بينزّل الملفات المتاحة على السيرفرات العامة. مش بيشتغل مع يوتيوب ولا مع المواقع المحمية بكلمة سر أو تشفير.</p>
+</main>
+
+<!-- مشغل الفيديو -->
+<div class="player" id="player" hidden>
+  <div class="player-in">
+    <div class="player-top">
+      <span id="playerName" class="player-name"></span>
+      <button id="playerClose" class="btn ghost-light small" type="button">إغلاق</button>
+    </div>
+    <video id="playerVideo" controls playsinline></video>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="/downloader/app.js"></script>
+</body>
+</html>

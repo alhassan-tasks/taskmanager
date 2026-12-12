@@ -726,6 +726,7 @@ func main() {
 		log.Fatal(err)
 	}
 	mux.Handle("/", http.FileServer(http.FS(sub)))
+	mux.HandleFunc("GET /downloader/api/probe", a.handleProbe)
 
 	mux.HandleFunc("GET /api/me", a.handleMe)
 	mux.HandleFunc("POST /api/setup", a.handleSetup)
