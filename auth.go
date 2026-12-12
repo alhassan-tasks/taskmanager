@@ -134,6 +134,27 @@ func (r *rateLimiter) fail(key string) {
 	r.hits[key] = append(r.hits[key], time.Now())
 }
 
+// sweep drops keys whose hits have all aged out, so a public endpoint that
+// keys on a client address cannot grow the map without bound.
+func (r *rateLimiter) sweep() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := time.Now()
+	for k, ts := range r.hits {
+		keep := ts[:0]
+		for _, t := range ts {
+			if now.Sub(t) < r.win {
+				keep = append(keep, t)
+			}
+		}
+		if len(keep) == 0 {
+			delete(r.hits, k)
+		} else {
+			r.hits[k] = keep
+		}
+	}
+}
+
 func (r *rateLimiter) clear(key string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

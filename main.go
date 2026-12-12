@@ -23,6 +23,11 @@ type app struct {
 	cairo  *time.Location
 	rl     *rateLimiter
 	secure bool
+
+	// NILE SAVE: limits for the /downloader page probe.
+	probeRL     *rateLimiter
+	probeGlobal *rateLimiter
+	probeSem    chan struct{}
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -714,10 +719,13 @@ func main() {
 	log.Printf("store: %s", store.Kind())
 
 	a := &app{
-		store:  store,
-		cairo:  cairo,
-		rl:     newRateLimiter(10, 15*time.Minute),
-		secure: os.Getenv("COOKIE_SECURE") == "1",
+		store:       store,
+		cairo:       cairo,
+		rl:          newRateLimiter(10, 15*time.Minute),
+		secure:      os.Getenv("COOKIE_SECURE") == "1",
+		probeRL:     newRateLimiter(30, time.Minute),
+		probeGlobal: newRateLimiter(90, time.Minute),
+		probeSem:    make(chan struct{}, 4),
 	}
 
 	mux := http.NewServeMux()
@@ -761,6 +769,9 @@ func main() {
 		w.Header().Set("Referrer-Policy", "same-origin")
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			w.Header().Set("Cache-Control", "no-store")
+		}
+		if p := r.URL.Path; p == "/downloader" || strings.HasPrefix(p, "/downloader/") {
+			w.Header().Set("Content-Security-Policy", downloaderCSP)
 		}
 		mux.ServeHTTP(w, r)
 	})

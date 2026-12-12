@@ -1,5 +1,5 @@
 /* NILE SAVE service worker — app shell only, never media */
-const CACHE = 'nile-save-v1';
+const CACHE = 'nile-save-v2';
 const SHELL = [
   '/downloader/',
   '/downloader/index.html',

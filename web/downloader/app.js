@@ -7,6 +7,40 @@
 
   const MEDIA_EXT = /\.(mp4|webm|m4v|mov|mkv|m3u8|mp3|m4a|aac|ogg|wav|flac|ts)(?:[?#]|$)/i;
 
+  /* ------------------------------------------------------- link safety */
+
+  const LOCAL_HOST = /^(localhost|.*\.localhost|.*\.local|.*\.internal|.*\.home\.arpa)$/i;
+
+  // isPublicUrl: بس http/https على عنوان عام. بيمنع أي رابط جوّه الشبكة
+  // الداخلية إنه يتحط في الصفحة أو يتحمّل.
+  function isPublicUrl(u) {
+    let p;
+    try { p = new URL(u, location.href); } catch (e) { return false; }
+    if (p.protocol !== 'http:' && p.protocol !== 'https:') return false;
+    const h = p.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    if (!h) return false;
+    if (LOCAL_HOST.test(h)) return false;
+    if (/^\d+\.\d+\.\d+\.\d+$/.test(h)) {
+      const o = h.split('.').map(Number);
+      if (o[0] === 0 || o[0] === 10 || o[0] === 127) return false;
+      if (o[0] === 169 && o[1] === 254) return false;
+      if (o[0] === 172 && o[1] >= 16 && o[1] <= 31) return false;
+      if (o[0] === 192 && o[1] === 168) return false;
+      if (o[0] === 100 && o[1] >= 64 && o[1] <= 127) return false;
+      if (o[0] >= 224) return false;
+    }
+    if (h === '::1' || h === '::' || /^f[cd][0-9a-f]{2}:/.test(h) || /^fe80:/.test(h)) return false;
+    return true;
+  }
+
+  // safeHref: الرابط اللي بيتحط في href لازم يكون http/https بس.
+  function safeHref(u) {
+    try {
+      const p = new URL(u, location.href);
+      return (p.protocol === 'http:' || p.protocol === 'https:') ? p.href : null;
+    } catch (e) { return null; }
+  }
+
   /* ------------------------------------------------------------------ tabs */
 
   const PANELS = { link: '#panel-link', browse: '#panel-browse', lib: '#panel-lib' };
@@ -338,11 +372,12 @@
       const res = await fetch('/downloader/api/probe?url=' + encodeURIComponent(pageUrl));
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error((data && data.error) || ('الخادم رجّع ' + res.status));
-      renderFound(foundEl, data.items || [], pageUrl, progHost);
+      const items = (data.items || []).filter(it => it && isPublicUrl(it.url));
+      renderFound(foundEl, items, pageUrl, progHost);
       if (stateEl) {
         stateEl.hidden = false;
-        stateEl.textContent = (data.items && data.items.length)
-          ? 'لقينا ' + data.items.length + ' ملف في: ' + (data.title || pageUrl)
+        stateEl.textContent = items.length
+          ? 'لقينا ' + items.length + ' ملف في: ' + (data.title || pageUrl)
           : 'مفيش ملفات ظاهرة في الصفحة دي. لو الصفحة بتحمّل الفيديو بجافاسكريبت بس، استخدم زرار «فتح».';
       }
     } catch (e) {
@@ -371,7 +406,8 @@
       row.querySelector('.media-name').textContent = it.name || fileNameFromUrl(it.url);
       row.querySelector('.media-sub').textContent = it.label || it.url;
       const link = row.querySelector('a');
-      link.href = it.url;
+      const href = safeHref(it.url);
+      if (href) link.href = href; else link.removeAttribute('href');
       const btn = row.querySelector('button');
       btn.addEventListener('click', () => {
         const box = document.createElement('div');
