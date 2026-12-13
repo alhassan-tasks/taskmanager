@@ -203,20 +203,89 @@ func (s *fileStore) ListTasks() ([]Task, error) {
 func (s *fileStore) CreateTask(t Task) (Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if t.OpID != "" {
+		for _, x := range s.data.Tasks {
+			if x.OpID == t.OpID {
+				return x, nil
+			}
+		}
+	}
 	s.data.Tasks = append(s.data.Tasks, t)
 	return t, s.saveLocked()
 }
 
-func (s *fileStore) UpdateTask(in Task) (Task, error) {
+func (s *fileStore) UpdateTask(in Task, expectRev int) (Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range s.data.Tasks {
 		if s.data.Tasks[i].ID == in.ID {
+			if expectRev >= 0 && s.data.Tasks[i].Rev != expectRev {
+				return Task{}, errConflict
+			}
+			in.Rev = s.data.Tasks[i].Rev + 1
+			in.OpID = s.data.Tasks[i].OpID
 			s.data.Tasks[i] = in
 			return in, s.saveLocked()
 		}
 	}
 	return Task{}, errNotFound
+}
+
+func (s *fileStore) SetProgressFrom(id string, from, progress int, day string) (Task, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.data.Tasks {
+		if s.data.Tasks[i].ID == id {
+			t := &s.data.Tasks[i]
+			if from >= 0 && t.Progress != from {
+				return Task{}, errConflict
+			}
+			t.Progress = progress
+			t.Done = progress >= 100
+			if t.Done {
+				t.DoneAt = day
+			} else {
+				t.DoneAt = ""
+			}
+			if t.CurrentDay < day {
+				t.CurrentDay = day
+			}
+			t.UpdatedAt = time.Now()
+			t.Rev++
+			return *t, s.saveLocked()
+		}
+	}
+	return Task{}, errNotFound
+}
+
+func (s *fileStore) ExtendEnd(id, fromEnd, day string) (Task, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.data.Tasks {
+		if s.data.Tasks[i].ID == id {
+			t := &s.data.Tasks[i]
+			if fromEnd != "" && t.End != fromEnd {
+				return Task{}, errConflict
+			}
+			t.End = addOneDay(t.End)
+			if t.CurrentDay < day {
+				t.CurrentDay = day
+			}
+			t.UpdatedAt = time.Now()
+			t.Rev++
+			return *t, s.saveLocked()
+		}
+	}
+	return Task{}, errNotFound
+}
+
+// addOneDay is the date arithmetic the «+ يوم» button needs on the file store.
+func addOneDay(d string) string {
+	t, err := time.Parse("2006-01-02", d)
+	if err != nil {
+		return d
+	}
+	return t.AddDate(0, 0, 1).Format("2006-01-02")
 }
 
 func (s *fileStore) SetDone(id string, done bool, day string) (Task, error) {
@@ -239,6 +308,7 @@ func (s *fileStore) SetDone(id string, done bool, day string) (Task, error) {
 				t.CurrentDay = day
 			}
 			t.UpdatedAt = time.Now()
+			t.Rev++
 			return *t, s.saveLocked()
 		}
 	}
@@ -262,6 +332,7 @@ func (s *fileStore) SetProgress(id string, progress int, day string) (Task, erro
 				t.CurrentDay = day
 			}
 			t.UpdatedAt = time.Now()
+			t.Rev++
 			return *t, s.saveLocked()
 		}
 	}

@@ -29,7 +29,7 @@ employee on the task assigned to him, and only those two see that task's notes.
 
 ## The tabs
 
-The switcher at the top carries four sections:
+The switcher at the top carries five sections:
 
 | tab | what it holds |
 |---|---|
@@ -37,13 +37,42 @@ The switcher at the top carries four sections:
 | «التتبع الزمني» | tracking certificates, with the three stages |
 | «التصالحات» | reconciliation files, on a task board of their own |
 | «التراخيص» | licences, on a task board of their own |
+| «التقنين» | legalisation files, on a task board of their own |
 
-«المهام», «التصالحات» and «التراخيص» are the same board: same card, same status
-colours, same notes, same add/edit/delete and «+ يوم». Each keeps a separate
-list, so nothing is shared between them. A task row carries a `board` column
-(`tasks`, `cases`, `licenses`) and the page asks for one board at a time
-(`/api/state?board=cases`); rows written before that column existed belong to
-«المهام». The monthly report counts the employees' board only.
+«المهام», «التصالحات», «التراخيص» and «التقنين» are the same board: same card,
+same status colours, same notes, same add/edit/delete and «+ يوم». Each keeps a
+separate list, so nothing is shared between them. A task row carries a `board`
+column (`tasks`, `cases`, `licenses`, `legal`) and the page asks for one board at
+a time (`/api/state?board=legal`); rows written before that column existed belong
+to «المهام». The monthly report counts the employees' board only.
+
+## Saving safely
+
+Two people share one board from phones and the office PC, and the free server
+sleeps, so a save has to survive a slow or dropped connection without writing
+twice or overwriting someone else's change:
+
+- **One write per tap.** The save button is disabled while its request is in
+  flight, and every save attempt carries an `opId`. A retry after a dropped
+  connection reuses it, so the server returns the row it already wrote instead
+  of adding a second one (`tasks.op_id`, `task_notes.op_id`, unique).
+- **No silent overwrites.** Every row carries a `rev` that goes up on each
+  write. An edit sends the `rev` it opened with; «+10%» and «−10%» send the
+  percentage they were drawn with; «+ يوم» is its own endpoint (`/extend`) that
+  only moves the deadline. If the row moved in between, the server answers
+  `409` with the current row and the page says so in Arabic instead of
+  pretending the save worked.
+- **An edit only sends what changed.** Leaving the percentage untouched in the
+  edit form leaves it untouched in the database.
+- **A failure is visible.** A write that fails keeps the form open with
+  everything typed, shows the reason in Arabic, and card buttons raise a bar
+  that stays until it is dismissed. Requests give up only after 95 seconds,
+  long enough for the free instance to wake.
+- **The board ignores stale answers.** Every `/api/state` request is numbered;
+  an answer to an older poll never replaces a newer board, so a save no longer
+  disappears for twelve seconds.
+- **Failures leave a trace.** 5xx, 409 and slow requests are logged with the
+  method, path, status, duration and the Arabic error.
 
 ## Run it locally
 

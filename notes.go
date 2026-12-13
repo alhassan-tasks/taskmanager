@@ -21,6 +21,9 @@ type Note struct {
 	Author    string    `json:"author"`
 	Body      string    `json:"body"`
 	CreatedAt time.Time `json:"createdAt"`
+	// OpID marks the save attempt: a retry after a dropped connection sends the
+	// same one, so the note is written once.
+	OpID string `json:"-"`
 }
 
 const maxNoteLen = 2000
@@ -65,10 +68,19 @@ func (s *pgStore) ListNotes(taskID string) ([]Note, error) {
 }
 
 func (s *pgStore) CreateNote(n Note) (Note, error) {
-	row := s.db.QueryRow(`INSERT INTO task_notes (id,task_id,user_id,author,body,created_at)
-		VALUES ($1,$2,$3,$4,$5,$6) RETURNING `+noteColumns,
-		n.ID, n.TaskID, n.UserID, n.Author, n.Body, n.CreatedAt)
-	return scanNote(row)
+	if n.OpID != "" {
+		if existing, err := scanNote(s.db.QueryRow(`SELECT `+noteColumns+` FROM task_notes WHERE op_id=$1`, n.OpID)); err == nil {
+			return existing, nil
+		}
+	}
+	row := s.db.QueryRow(`INSERT INTO task_notes (id,task_id,user_id,author,body,created_at,op_id)
+		VALUES ($1,$2,$3,$4,$5,$6,NULLIF($7,'')) RETURNING `+noteColumns,
+		n.ID, n.TaskID, n.UserID, n.Author, n.Body, n.CreatedAt, n.OpID)
+	saved, err := scanNote(row)
+	if err != nil && n.OpID != "" && isUniqueViolation(err) {
+		return scanNote(s.db.QueryRow(`SELECT `+noteColumns+` FROM task_notes WHERE op_id=$1`, n.OpID))
+	}
+	return saved, err
 }
 
 func (s *pgStore) NoteByID(id string) (Note, error) {
@@ -125,6 +137,13 @@ func (s *fileStore) ListNotes(taskID string) ([]Note, error) {
 func (s *fileStore) CreateNote(n Note) (Note, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if n.OpID != "" {
+		for _, x := range s.data.Notes {
+			if x.OpID == n.OpID {
+				return x, nil
+			}
+		}
+	}
 	s.data.Notes = append(s.data.Notes, n)
 	return n, s.saveLocked()
 }
@@ -230,7 +249,10 @@ func (a *app) handleNoteCreate(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusForbidden, "هذه المهمة ليست مسندة إليك")
 		return
 	}
-	var in struct{ Body string }
+	var in struct {
+		Body string `json:"body"`
+		OpID string `json:"opId"`
+	}
 	if !decode(w, r, &in) {
 		return
 	}
@@ -245,7 +267,7 @@ func (a *app) handleNoteCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	saved, err := a.store.CreateNote(Note{
 		ID: newID(), TaskID: t.ID, UserID: me.ID, Author: me.Name,
-		Body: body, CreatedAt: time.Now(),
+		Body: body, CreatedAt: time.Now(), OpID: in.OpID,
 	})
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "تعذّر حفظ الملاحظة")

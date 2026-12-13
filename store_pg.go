@@ -69,6 +69,18 @@ ALTER TABLE tasks ADD COLUMN IF NOT EXISTS progress INTEGER NOT NULL DEFAULT 0;
 UPDATE tasks SET progress = 100 WHERE done = true AND progress = 0;
 `
 
+// saveGuardSchemaSQL makes a save safe to repeat and impossible to overwrite by
+// accident: rev counts the writes to a row, and op_id marks the save attempt
+// that created it so a retried request returns the first row instead of adding
+// a second one.
+const saveGuardSchemaSQL = `
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS rev INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS op_id TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS tasks_op_id_idx ON tasks(op_id) WHERE op_id IS NOT NULL;
+ALTER TABLE task_notes ADD COLUMN IF NOT EXISTS op_id TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS task_notes_op_id_idx ON task_notes(op_id) WHERE op_id IS NOT NULL;
+`
+
 func newPGStore(dsn string) (*pgStore, error) {
 	db, err := sql.Open("pgx", dsn)
 	if err != nil {
@@ -81,7 +93,7 @@ func newPGStore(dsn string) (*pgStore, error) {
 		db.Close()
 		return nil, err
 	}
-	if _, err := db.Exec(schemaSQL + trackingSchemaSQL + notesSchemaSQL + boardSchemaSQL + progressSchemaSQL); err != nil {
+	if _, err := db.Exec(schemaSQL + trackingSchemaSQL + notesSchemaSQL + boardSchemaSQL + progressSchemaSQL + saveGuardSchemaSQL); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -198,13 +210,13 @@ func (s *pgStore) PruneSessions(now time.Time) error {
 const taskColumns = `id,assignee_id,assignee,title,details,
 	to_char(start_date,'YYYY-MM-DD'),to_char(end_date,'YYYY-MM-DD'),
 	to_char(day,'YYYY-MM-DD'),to_char(current_day,'YYYY-MM-DD'),COALESCE(to_char(done_day,'YYYY-MM-DD'),''),
-	done,created_at,updated_at,created_by,board,progress`
+	done,created_at,updated_at,created_by,board,progress,rev`
 
 func scanTask(sc interface{ Scan(...any) error }) (Task, error) {
 	var t Task
 	err := sc.Scan(&t.ID, &t.AssigneeID, &t.Assignee, &t.Title, &t.Details,
 		&t.Start, &t.End, &t.Day, &t.CurrentDay, &t.DoneAt,
-		&t.Done, &t.CreatedAt, &t.UpdatedAt, &t.CreatedBy, &t.Board, &t.Progress)
+		&t.Done, &t.CreatedAt, &t.UpdatedAt, &t.CreatedBy, &t.Board, &t.Progress, &t.Rev)
 	return t, err
 }
 
@@ -226,19 +238,57 @@ func (s *pgStore) ListTasks() ([]Task, error) {
 }
 
 func (s *pgStore) CreateTask(t Task) (Task, error) {
-	row := s.db.QueryRow(`INSERT INTO tasks (id,assignee_id,assignee,title,details,start_date,end_date,day,current_day,done,created_at,updated_at,created_by,board,progress)
-		VALUES ($1,$2,$3,$4,$5,$6::date,$7::date,$8::date,$9::date,$10,$11,$12,$13,$14,$15)
+	// A retried save carries the same op_id: give back the row the first attempt
+	// created instead of adding a twin.
+	if t.OpID != "" {
+		if existing, err := s.taskByOpID(t.OpID); err == nil {
+			return existing, nil
+		}
+	}
+	row := s.db.QueryRow(`INSERT INTO tasks (id,assignee_id,assignee,title,details,start_date,end_date,day,current_day,done,created_at,updated_at,created_by,board,progress,op_id)
+		VALUES ($1,$2,$3,$4,$5,$6::date,$7::date,$8::date,$9::date,$10,$11,$12,$13,$14,$15,NULLIF($16,''))
 		RETURNING `+taskColumns,
 		t.ID, t.AssigneeID, t.Assignee, t.Title, t.Details, t.Start, t.End,
-		t.Day, t.CurrentDay, t.Done, t.CreatedAt, t.UpdatedAt, t.CreatedBy, t.Board, t.Progress)
-	return scanTask(row)
+		t.Day, t.CurrentDay, t.Done, t.CreatedAt, t.UpdatedAt, t.CreatedBy, t.Board, t.Progress, t.OpID)
+	saved, err := scanTask(row)
+	if err != nil && t.OpID != "" && isUniqueViolation(err) {
+		// two retries of the same attempt arrived together: the other one won
+		return s.taskByOpID(t.OpID)
+	}
+	return saved, err
 }
 
-func (s *pgStore) UpdateTask(in Task) (Task, error) {
+func (s *pgStore) taskByOpID(opID string) (Task, error) {
+	t, err := scanTask(s.db.QueryRow(`SELECT `+taskColumns+` FROM tasks WHERE op_id=$1`, opID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Task{}, errNotFound
+	}
+	return t, err
+}
+
+func (s *pgStore) UpdateTask(in Task, expectRev int) (Task, error) {
 	row := s.db.QueryRow(`UPDATE tasks SET assignee_id=$2, assignee=$3, title=$4, details=$5,
-		start_date=$6::date, end_date=$7::date, updated_at=$8, progress=$9 WHERE id=$1 RETURNING `+taskColumns,
-		in.ID, in.AssigneeID, in.Assignee, in.Title, in.Details, in.Start, in.End, in.UpdatedAt, in.Progress)
+		start_date=$6::date, end_date=$7::date, updated_at=$8, progress=$9, rev=rev+1
+		WHERE id=$1 AND ($10 < 0 OR rev=$10) RETURNING `+taskColumns,
+		in.ID, in.AssigneeID, in.Assignee, in.Title, in.Details, in.Start, in.End, in.UpdatedAt, in.Progress, expectRev)
 	t, err := scanTask(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Task{}, s.staleOrMissing(in.ID)
+	}
+	return t, err
+}
+
+// staleOrMissing says whether a guarded update found nothing because the row is
+// gone or because someone else saved a newer copy first.
+func (s *pgStore) staleOrMissing(id string) error {
+	if _, err := s.taskByID(id); err == nil {
+		return errConflict
+	}
+	return errNotFound
+}
+
+func (s *pgStore) taskByID(id string) (Task, error) {
+	t, err := scanTask(s.db.QueryRow(`SELECT `+taskColumns+` FROM tasks WHERE id=$1`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Task{}, errNotFound
 	}
@@ -250,7 +300,7 @@ func (s *pgStore) SetDone(id string, done bool, day string) (Task, error) {
 		progress = CASE WHEN $2::boolean THEN 100 ELSE LEAST(progress, 90) END,
 		done_day = CASE WHEN $2::boolean THEN $3::date ELSE NULL END,
 		current_day = GREATEST(COALESCE(current_day, day), $3::date),
-		updated_at=now()
+		updated_at=now(), rev=rev+1
 		WHERE id=$1 RETURNING `+taskColumns, id, done, day)
 	t, err := scanTask(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -266,11 +316,41 @@ func (s *pgStore) SetProgress(id string, progress int, day string) (Task, error)
 		done = ($2 >= 100),
 		done_day = CASE WHEN $2 >= 100 THEN $3::date ELSE NULL END,
 		current_day = GREATEST(COALESCE(current_day, day), $3::date),
-		updated_at=now()
+		updated_at=now(), rev=rev+1
 		WHERE id=$1 RETURNING `+taskColumns, id, progress, day)
 	t, err := scanTask(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Task{}, errNotFound
+	}
+	return t, err
+}
+
+// SetProgressFrom only moves the percentage when the row still holds the value
+// the page was showing; from < 0 means no guard.
+func (s *pgStore) SetProgressFrom(id string, from, progress int, day string) (Task, error) {
+	row := s.db.QueryRow(`UPDATE tasks SET progress=$2,
+		done = ($2 >= 100),
+		done_day = CASE WHEN $2 >= 100 THEN $3::date ELSE NULL END,
+		current_day = GREATEST(COALESCE(current_day, day), $3::date),
+		updated_at=now(), rev=rev+1
+		WHERE id=$1 AND ($4 < 0 OR progress=$4) RETURNING `+taskColumns, id, progress, day, from)
+	t, err := scanTask(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Task{}, s.staleOrMissing(id)
+	}
+	return t, err
+}
+
+// ExtendEnd pushes the deadline one day further, guarded by the deadline the
+// page was showing, so a stale card cannot shift it twice.
+func (s *pgStore) ExtendEnd(id, fromEnd, day string) (Task, error) {
+	row := s.db.QueryRow(`UPDATE tasks SET end_date = end_date + 1,
+		current_day = GREATEST(COALESCE(current_day, day), $3::date),
+		updated_at=now(), rev=rev+1
+		WHERE id=$1 AND ($2 = '' OR to_char(end_date,'YYYY-MM-DD')=$2) RETURNING `+taskColumns, id, fromEnd, day)
+	t, err := scanTask(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Task{}, s.staleOrMissing(id)
 	}
 	return t, err
 }

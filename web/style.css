@@ -642,8 +642,12 @@ button.stage.off:hover{box-shadow:0 6px 16px rgba(224,0,0,.36)}
 }
 
 @media (max-width:520px){
-  .tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-  .tab{justify-content:center;padding:9px 6px;font-size:12.5px}
+  /* five pills, all on screen, no sideways scrolling: three across the top
+     and two wider ones under them */
+  .tabs{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+  .tab{justify-content:center;padding:9px 4px;font-size:12px;gap:5px}
+  .tab:nth-child(1),.tab:nth-child(2),.tab:nth-child(3){grid-column:span 2}
+  .tab:nth-child(4),.tab:nth-child(5){grid-column:span 3}
   .tab svg{width:14px;height:14px;flex:0 0 14px}
 }
 
@@ -665,6 +669,18 @@ button.stage.off:hover{box-shadow:0 6px 16px rgba(224,0,0,.36)}
 .tab[data-tab="tracking"]{--tab:#9a6200;--tab-soft:#fff7e6;--tab-line:#eccf8a}
 .tab[data-tab="cases"]{--tab:#0f7a58;--tab-soft:#e9f8f1;--tab-line:#a8e2cb}
 .tab[data-tab="licenses"]{--tab:#6b3fa0;--tab-soft:#f4eefb;--tab-line:#d9c8ee}
+.tab[data-tab="legal"]{--tab:#9c2740;--tab-soft:#fdeef1;--tab-line:#efc3cd}
+
+/* ---------- a failed save has to stay visible ---------- */
+.op-error{position:fixed;inset-inline:12px;bottom:14px;z-index:80;display:flex;align-items:center;gap:10px;
+  background:#a01622;color:#fff;border-radius:14px;padding:12px 14px;font-size:14px;font-weight:600;
+  box-shadow:0 14px 34px rgba(120,10,20,.38);line-height:1.55}
+.op-error[hidden]{display:none}
+.op-error-text{flex:1;word-break:break-word}
+.op-error-x{flex:0 0 auto;background:rgba(255,255,255,.18);border:0;color:#fff;font:inherit;font-size:13px;
+  font-weight:700;border-radius:9px;padding:7px 12px;cursor:pointer}
+.op-error-x:hover{background:rgba(255,255,255,.3)}
+@media (min-width:761px){.op-error{inset-inline:auto;left:50%;transform:translateX(-50%);max-width:620px;bottom:20px}}
 
 /* ------------------------- progress on every card ------------------------- */
 .prog{display:flex;align-items:center;gap:10px;margin-top:10px}

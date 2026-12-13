@@ -30,6 +30,36 @@ type app struct {
 	probeSem    chan struct{}
 }
 
+// logWriter remembers the status code and the Arabic error message a handler
+// sent, so one log line can say what went wrong.
+type logWriter struct {
+	http.ResponseWriter
+	status int
+	errMsg string
+}
+
+func (w *logWriter) WriteHeader(code int) {
+	if w.status == 0 {
+		w.status = code
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *logWriter) Write(b []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	if w.status >= 400 && w.errMsg == "" {
+		var m map[string]any
+		if json.Unmarshal(b, &m) == nil {
+			if s, ok := m["error"].(string); ok {
+				w.errMsg = s
+			}
+		}
+	}
+	return w.ResponseWriter.Write(b)
+}
+
 func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(code)
@@ -212,10 +242,12 @@ func (a *app) handleState(w http.ResponseWriter, r *http.Request) {
 	}
 	today := a.today()
 	// Every page load catches the board up, so days nobody opened are not lost.
+	// A failure here must not take the board down with it: the tasks are still
+	// readable, so it is logged and the page is served.
 	moved, err := a.store.CarryOver(today)
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "حدثت مشكلة في قاعدة البيانات")
-		return
+		log.Printf("carry-over %s failed: %v", today, err)
+		moved = 0
 	}
 	day := r.URL.Query().Get("day")
 	if !validDay(day) {
@@ -270,7 +302,7 @@ func (a *app) handleState(w http.ResponseWriter, r *http.Request) {
 // column existed belong to the employees' board.
 func taskBoard(t Task) string {
 	switch t.Board {
-	case BoardCases, BoardLicenses:
+	case BoardCases, BoardLicenses, BoardLegal:
 		return t.Board
 	}
 	return BoardTasks
@@ -279,7 +311,7 @@ func taskBoard(t Task) string {
 // boardParam reads ?board=, defaulting to the employees' board.
 func boardParam(r *http.Request) string {
 	switch r.URL.Query().Get("board") {
-	case BoardCases, BoardLicenses:
+	case BoardCases, BoardLicenses, BoardLegal:
 		return r.URL.Query().Get("board")
 	}
 	return BoardTasks
@@ -308,6 +340,13 @@ type taskInput struct {
 	Day        string `json:"day"`
 	Board      string `json:"board"`
 	Progress   *int   `json:"progress"`
+	// OpID identifies one save attempt from the page. A retry after a dropped
+	// connection reuses it, so the server answers with the row it already made
+	// instead of adding a second one.
+	OpID string `json:"opId"`
+	// Rev is the version the page had on screen. A save built on an older copy
+	// is refused rather than allowed to overwrite a newer one.
+	Rev *int `json:"rev"`
 }
 
 func (in taskInput) task() Task {
@@ -350,7 +389,7 @@ func (a *app) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		ID: newID(), Board: taskBoard(form), AssigneeID: assignee.ID, Assignee: assignee.Name,
 		Title: form.Title, Details: form.Details, Start: form.Start, End: form.End,
 		Day: day, CurrentDay: day, Progress: progress,
-		CreatedAt: now, UpdatedAt: now, CreatedBy: me.ID,
+		CreatedAt: now, UpdatedAt: now, CreatedBy: me.ID, OpID: in.OpID,
 	}
 	saved, err := a.store.CreateTask(t)
 	if err != nil {
@@ -407,7 +446,15 @@ func (a *app) handleUpdateTask(w http.ResponseWriter, r *http.Request) {
 		cur.Progress = clampProgress(*in.Progress)
 	}
 	cur.UpdatedAt = time.Now()
-	saved, err := a.store.UpdateTask(*cur)
+	expectRev := -1
+	if in.Rev != nil {
+		expectRev = *in.Rev
+	}
+	saved, err := a.store.UpdateTask(*cur, expectRev)
+	if errors.Is(err, errConflict) {
+		a.conflict(w, id, "عُدّل هذا البند من جهاز آخر بعد أن فتحت النموذج. حدّثنا البيانات، راجعها ثم احفظ مجددًا.")
+		return
+	}
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "تعذّر حفظ التعديل")
 		return
@@ -423,6 +470,23 @@ func (a *app) handleUpdateTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, saved)
+}
+
+// conflict answers a save that lost a race: the row changed since the page
+// read it. The current row travels with the answer so the page can show it
+// instead of guessing.
+func (a *app) conflict(w http.ResponseWriter, id, msg string) {
+	tasks, err := a.store.ListTasks()
+	body := map[string]any{"error": msg}
+	if err == nil {
+		for _, t := range tasks {
+			if t.ID == id {
+				body["task"] = t
+				break
+			}
+		}
+	}
+	writeJSON(w, http.StatusConflict, body)
 }
 
 func (a *app) handleDone(w http.ResponseWriter, r *http.Request) {
@@ -475,6 +539,10 @@ func (a *app) handleProgress(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		Progress int `json:"progress"`
+		// From is the percentage the page was showing. When it no longer matches,
+		// another device moved it and this press is refused instead of jumping
+		// the number to the wrong place.
+		From *int `json:"from"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -500,9 +568,68 @@ func (a *app) handleProgress(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusForbidden, "هذه المهمة ليست مسندة إليك")
 		return
 	}
-	saved, err := a.store.SetProgress(id, clampProgress(in.Progress), a.today())
+	from := -1
+	if in.From != nil {
+		from = *in.From
+	}
+	saved, err := a.store.SetProgressFrom(id, from, clampProgress(in.Progress), a.today())
+	if errors.Is(err, errConflict) {
+		a.conflict(w, id, "تغيّرت نسبة الإنجاز من جهاز آخر. حدّثنا البيانات، راجعها ثم اضغط الزر مجددًا.")
+		return
+	}
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "تعذّر حفظ نسبة الإنجاز")
+		return
+	}
+	writeJSON(w, http.StatusOK, saved)
+}
+
+// handleExtend pushes the deadline one day further. It is its own small write
+// instead of a full edit, so pressing «+ يوم» on a card can never overwrite a
+// percentage or a title that changed since the card was drawn.
+func (a *app) handleExtend(w http.ResponseWriter, r *http.Request) {
+	me, ok := a.requireUser(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("id")
+	tasks, err := a.store.ListTasks()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "حدثت مشكلة في قاعدة البيانات")
+		return
+	}
+	var cur *Task
+	for i := range tasks {
+		if tasks[i].ID == id {
+			cur = &tasks[i]
+			break
+		}
+	}
+	if cur == nil {
+		fail(w, http.StatusNotFound, "المهمة غير موجودة")
+		return
+	}
+	if me.Role != RoleManager && cur.AssigneeID != me.ID {
+		fail(w, http.StatusForbidden, "هذه المهمة ليست مسندة إليك")
+		return
+	}
+	var in struct {
+		From string `json:"from"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	saved, err := a.store.ExtendEnd(id, strings.TrimSpace(in.From), a.today())
+	if errors.Is(err, errConflict) {
+		a.conflict(w, id, "تغيّر موعد هذا البند من جهاز آخر. حدّثنا البيانات، راجعها ثم أعد المحاولة.")
+		return
+	}
+	if errors.Is(err, errNotFound) {
+		fail(w, http.StatusNotFound, "المهمة غير موجودة")
+		return
+	}
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "تعذّر تأجيل الموعد")
 		return
 	}
 	writeJSON(w, http.StatusOK, saved)
@@ -746,6 +873,7 @@ func main() {
 	mux.HandleFunc("PUT /api/tasks/{id}", a.handleUpdateTask)
 	mux.HandleFunc("POST /api/tasks/{id}/done", a.handleDone)
 	mux.HandleFunc("POST /api/tasks/{id}/progress", a.handleProgress)
+	mux.HandleFunc("POST /api/tasks/{id}/extend", a.handleExtend)
 	mux.HandleFunc("DELETE /api/tasks/{id}", a.handleDeleteTask)
 	mux.HandleFunc("GET /api/tasks/{id}/notes", a.handleNotesList)
 	mux.HandleFunc("POST /api/tasks/{id}/notes", a.handleNoteCreate)
@@ -773,7 +901,15 @@ func main() {
 		if p := r.URL.Path; p == "/downloader" || strings.HasPrefix(p, "/downloader/") {
 			w.Header().Set("Content-Security-Policy", downloaderCSP)
 		}
-		mux.ServeHTTP(w, r)
+		// A failed write has to leave a trace: without this line a 500 in the
+		// logs is invisible and a bug like this one cannot be found again.
+		start := time.Now()
+		lw := &logWriter{ResponseWriter: w}
+		mux.ServeHTTP(lw, r)
+		dur := time.Since(start)
+		if lw.status >= 500 || lw.status == http.StatusConflict || dur > 3*time.Second {
+			log.Printf("%s %s -> %d in %s %s", r.Method, r.URL.Path, lw.status, dur.Round(time.Millisecond), lw.errMsg)
+		}
 	})
 
 	go func() {
@@ -799,8 +935,11 @@ func main() {
 		Addr:              listen,
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
-		WriteTimeout:      30 * time.Second,
-		IdleTimeout:       60 * time.Second,
+		// A save that is slow because the free instance is waking up should
+		// still finish: killing the response at 30s left the page unsure whether
+		// the row was written.
+		WriteTimeout: 90 * time.Second,
+		IdleTimeout:  60 * time.Second,
 	}
 	if err := srv.ListenAndServe(); err != nil {
 		log.Fatal(err)

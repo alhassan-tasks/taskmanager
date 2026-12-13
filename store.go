@@ -16,6 +16,9 @@ import (
 var (
 	errNotFound = errors.New("not found")
 	errEmailUse = errors.New("email already used")
+	// errConflict means the row changed under the caller: someone else saved a
+	// newer version. The caller must not overwrite it blindly.
+	errConflict = errors.New("conflict")
 )
 
 const (
@@ -38,6 +41,7 @@ const (
 	BoardTasks    = "tasks"
 	BoardCases    = "cases"
 	BoardLicenses = "licenses"
+	BoardLegal    = "legal"
 )
 
 type Task struct {
@@ -58,6 +62,12 @@ type Task struct {
 	CreatedAt  time.Time `json:"createdAt"`
 	UpdatedAt  time.Time `json:"updatedAt"`
 	CreatedBy  string    `json:"createdBy"`
+	// Rev goes up on every write. The page sends the rev it was looking at, so
+	// a save built on an old copy is refused instead of silently winning.
+	Rev int `json:"rev"`
+	// OpID is the id of the save attempt that created the row: a retry after a
+	// dropped connection carries the same one, so it cannot create a second row.
+	OpID string `json:"-"`
 }
 
 // OnDay reports whether the task belongs to day d: it was added on or before d
@@ -89,9 +99,15 @@ type Store interface {
 
 	ListTasks() ([]Task, error)
 	CreateTask(t Task) (Task, error)
-	UpdateTask(t Task) (Task, error)
+	UpdateTask(t Task, expectRev int) (Task, error)
 	SetDone(id string, done bool, day string) (Task, error)
 	SetProgress(id string, progress int, day string) (Task, error)
+	// SetProgressFrom moves the percentage only if it is still `from`, so two
+	// devices pressing «+10%» cannot make it jump or go backwards.
+	SetProgressFrom(id string, from, progress int, day string) (Task, error)
+	// ExtendEnd adds a day to the deadline, guarded by the deadline the page
+	// was looking at.
+	ExtendEnd(id, fromEnd, day string) (Task, error)
 	DeleteTask(id string) error
 	ListNotes(taskID string) ([]Note, error)
 	CreateNote(n Note) (Note, error)

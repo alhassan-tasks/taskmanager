@@ -6,6 +6,9 @@ const WEEKDAYS = ['الأحد','الاثنين','الثلاثاء','الأربع
 let S = { me: null, users: [], tasks: [], day: '', today: '', isManager: false };
 let F = { q: '', emp: '', status: '' };
 let editingTaskId = null;
+let taskOpId = '';
+let formBase = null;   // the rev and percentage the edit form was opened with
+let saveBusy = false;
 let lastStateJSON = '';
 let pollTimer = null;
 let reportRows = [];
@@ -82,6 +85,28 @@ const BOARDS = {
     addedOn: 'أُضيف الترخيص بتاريخ',
     willAdd: 'سيُضاف الترخيص إلى صفحة',
     added: 'تمت إضافة الترخيص',
+  },
+  legal: {
+    title: 'التقنين',
+    sub: 'كل تقنين كأنه مهمة: نفس البطاقة والملاحظات والمتابعة، في قائمة مستقلة.',
+    newBtn: 'تقنين جديد',
+    listHead: 'تقنين اليوم',
+    todayTile: 'تقنين اليوم',
+    search: 'ابحث عن تقنين أو تفاصيل…',
+    unit: 'تقنين',
+    emptyTitle: 'لا توجد بنود تقنين في هذا اليوم',
+    emptyHint: 'اضغط «تقنين جديد» لتسجيل أول بند.',
+    emptyHintEmployee: 'لم يضف المدير بنود تقنين لهذا اليوم بعد.',
+    newTitle: 'تقنين جديد',
+    editTitle: 'تعديل التقنين',
+    saveBtn: 'حفظ التقنين',
+    titleLabel: 'اسم التقنين',
+    titlePlaceholder: 'مثال: تقنين قطعة ٢٤ — حوض',
+    detailsLabel: 'تفاصيل التقنين',
+    titleRequired: 'أدخل اسم التقنين',
+    addedOn: 'أُضيف التقنين بتاريخ',
+    willAdd: 'سيُضاف التقنين إلى صفحة',
+    added: 'تمت إضافة التقنين',
   },
 };
 const B = () => BOARDS[BOARD];
@@ -164,7 +189,14 @@ function hintText(t) {
 }
 
 /* ------------------------------ api ------------------------------ */
+/* A save must never be guessed at: every call either returns the saved row or
+   an error that says what happened, and it gives up only after long enough for
+   the free server to wake up. */
+const API_TIMEOUT_MS = 95000;
+
 async function api(method, url, body) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), API_TIMEOUT_MS);
   let res;
   try {
     res = await fetch(url, {
@@ -173,17 +205,29 @@ async function api(method, url, body) {
       body: body ? JSON.stringify(body) : undefined,
       credentials: 'same-origin',
       cache: 'no-store',
+      signal: ctrl.signal,
     });
   } catch (e) {
-    throw new Error('تعذّر الاتصال بالخادم، تحقّق من الإنترنت وحاول مجددًا');
+    if (e && e.name === 'AbortError') {
+      throw new Error('لم يستجب الخادم خلال وقت طويل، ولم نتأكد من الحفظ. راجع البطاقة قبل أن تعيد المحاولة.');
+    }
+    throw new Error('تعذّر الاتصال بالخادم، لم يتم الحفظ. تحقّق من الإنترنت وحاول مجددًا');
+  } finally {
+    clearTimeout(timer);
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const err = new Error(data.error || 'حدثت مشكلة، حاول مجددًا');
+    const err = new Error(data.error || `حدثت مشكلة (${res.status})، لم يتم الحفظ`);
     err.status = res.status;
+    err.task = data.task || null;
     throw err;
   }
   return data;
+}
+
+function newOpId() {
+  if (window.crypto && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  return 'op-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
 }
 
 function toast(msg) {
@@ -192,6 +236,43 @@ function toast(msg) {
   el.hidden = false;
   clearTimeout(el._t);
   el._t = setTimeout(() => { el.hidden = true; }, 3200);
+}
+
+/* A failed save stays on screen until he closes it: a three-second toast is
+   gone before he looks up, and then the save looks like it worked. */
+function opError(msg) {
+  let el = $('opError');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'opError';
+    el.className = 'op-error';
+    el.setAttribute('role', 'alert');
+    el.innerHTML = '<span class="op-error-text"></span>' +
+      '<button type="button" class="op-error-x" aria-label="إغلاق التنبيه">إخفاء</button>';
+    el.querySelector('.op-error-x').addEventListener('click', () => { el.hidden = true; });
+    document.body.appendChild(el);
+  }
+  el.querySelector('.op-error-text').textContent = msg;
+  el.hidden = false;
+}
+
+function clearOpError() {
+  const el = $('opError');
+  if (el) el.hidden = true;
+}
+
+/* one save at a time per button: a second tap while the first is in flight
+   used to send the same write twice */
+async function withBusy(btn, fn) {
+  if (btn.dataset.busy === '1') return;
+  btn.dataset.busy = '1';
+  btn.disabled = true;
+  try {
+    await fn();
+  } finally {
+    btn.dataset.busy = '';
+    btn.disabled = false;
+  }
 }
 
 /* ------------------------------ views ------------------------------ */
@@ -247,16 +328,25 @@ function afterLogin(user) {
   startPolling();
 }
 
+let stateSeq = 0;      // number given to every state request
+let stateApplied = 0;  // number of the newest answer already on screen
+
 async function loadState(force) {
+  const seq = ++stateSeq;
   let data;
   try {
     const q = `?board=${BOARD}` + (S.day ? `&day=${S.day}` : '');
     data = await api('GET', '/api/state' + q);
   } catch (e) {
+    if (seq < stateApplied) return; // an older answer, ignore it
     if (e.status === 401) { stopPolling(); show('view-login'); return; }
     $('syncNote').textContent = 'لا يوجد اتصال، تجري إعادة المحاولة…';
     return;
   }
+  // A poll sent before a save can answer after it. Applying that answer would
+  // put the old card back on screen and the save would look lost.
+  if (seq < stateApplied) return;
+  stateApplied = seq;
   const json = JSON.stringify(data);
   if (!force && json === lastStateJSON) { $('syncNote').textContent = 'آخر تحديث: ' + nowClock(); return; }
   lastStateJSON = json;
@@ -464,8 +554,11 @@ function renderList() {
 function openTask(task) {
   if (!S.isManager) return;
   editingTaskId = task ? task.id : null;
+  taskOpId = newOpId();
+  formBase = task ? { rev: task.rev, progress: task.progress || 0 } : null;
   $('taskModalTitle').textContent = task ? B().editTitle : B().newTitle;
   $('taskSave').textContent = task ? 'حفظ التعديل' : B().saveBtn;
+  $('taskSave').disabled = false;
   $('taskError').hidden = true;
 
   const opts = activeUsers();
@@ -499,33 +592,72 @@ function taskError(msg) {
 
 async function submitTask(e) {
   e.preventDefault();
+  if (saveBusy) return;
+  const wasEdit = !!editingTaskId;
+  const progressVal = Number($('fProgress').value || 0);
   const body = {
     assigneeId: $('fAssignee').value,
     title: $('fTitle').value.trim(),
     start: $('fStart').value,
     end: $('fEnd').value,
     details: $('fDetails').value.trim(),
-    progress: Number($('fProgress').value || 0),
     day: S.day,
     board: BOARD,
+    // the same id on every retry of this attempt: the server answers with the
+    // row it already wrote instead of adding a second one
+    opId: taskOpId,
   };
+  if (wasEdit) {
+    // an edit only sends the percentage when he actually changed it, so saving
+    // a title cannot undo a percentage someone else moved meanwhile
+    if (formBase) body.rev = formBase.rev;
+    if (!formBase || progressVal !== formBase.progress) body.progress = progressVal;
+  } else {
+    body.progress = progressVal;
+  }
   if (!body.assigneeId) return taskError('اختر الموظف المسؤول');
   if (!body.title) return taskError(B().titleRequired);
   if (!body.start || !body.end) return taskError('حدّد تاريخ البداية وتاريخ النهاية');
   if (body.end < body.start) return taskError('يجب أن يكون تاريخ النهاية بعد تاريخ البداية');
+
+  const btn = $('taskSave');
+  saveBusy = true;
+  btn.disabled = true;
+  btn.textContent = 'جارٍ الحفظ…';
+  $('taskError').hidden = true;
+  const slow = setTimeout(() => {
+    taskError('الاتصال بطيء الآن (قد يكون الخادم يستيقظ). لا تغلق النافذة، الحفظ ما زال جاريًا…');
+  }, 4000);
   try {
-    if (editingTaskId) await api('PUT', `/api/tasks/${editingTaskId}`, body);
+    if (wasEdit) await api('PUT', `/api/tasks/${editingTaskId}`, body);
     else await api('POST', '/api/tasks', body);
+    clearTimeout(slow);
+    clearOpError();
     closeTask();
     await loadState(true);
-    toast(editingTaskId ? 'تم حفظ التعديل' : B().added);
+    toast(wasEdit ? 'تم حفظ التعديل' : B().added);
   } catch (err) {
-    taskError(err.message);
+    clearTimeout(slow);
+    // the form stays open with everything he typed still in it
+    if (err.status === 409 && err.task) {
+      formBase = { rev: err.task.rev, progress: err.task.progress || 0 };
+      $('fProgress').value = String(err.task.progress || 0);
+      taskError('عُدّل هذا البند من جهاز آخر. حدّثنا نسبة الإنجاز إلى ' + (err.task.progress || 0) + '٪ وراجع بقية البيانات، ثم احفظ مجددًا.');
+      await loadState(true);
+    } else {
+      taskError(err.message);
+    }
+  } finally {
+    saveBusy = false;
+    btn.disabled = false;
+    btn.textContent = wasEdit ? 'حفظ التعديل' : B().saveBtn;
   }
 }
 
 /* ------------------------------ task notes ------------------------------ */
 let notesTaskId = null;
+let noteOpId = '';
+let noteBusy = false;
 
 function fmtDateTime(iso) {
   if (!iso) return '';
@@ -539,6 +671,8 @@ async function openNotes(id) {
   const t = S.tasks.find((x) => x.id === id);
   if (!t) return;
   notesTaskId = id;
+  noteOpId = '';
+  noteBusy = false;
   $('notesTask').textContent = `${t.title} · ${t.assignee}`;
   $('noteError').hidden = true;
   $('noteBody').value = '';
@@ -594,17 +728,25 @@ async function submitNote(e) {
   err.hidden = true;
   const body = $('noteBody').value.trim();
   if (!body) { err.textContent = 'اكتب نص الملاحظة أولًا'; err.hidden = false; return; }
-  if (!notesTaskId) return;
+  if (!notesTaskId || noteBusy) return;
+  noteBusy = true;
+  const btn = $('noteSave');
+  if (btn) btn.disabled = true;
+  if (!noteOpId) noteOpId = newOpId();
   try {
-    await api('POST', `/api/tasks/${notesTaskId}/notes`, { body });
+    await api('POST', `/api/tasks/${notesTaskId}/notes`, { body, opId: noteOpId });
+    noteOpId = '';
     $('noteBody').value = '';
     await loadNotes();
     scrollNotesEnd();
     await loadState(true);
     toast('تمت إضافة الملاحظة');
   } catch (er) {
-    err.textContent = er.message;
+    err.textContent = 'لم يتم حفظ الملاحظة: ' + er.message;
     err.hidden = false;
+  } finally {
+    noteBusy = false;
+    if (btn) btn.disabled = false;
   }
 }
 
@@ -962,37 +1104,68 @@ document.addEventListener('DOMContentLoaded', () => {
 
   $('list').addEventListener('click', async (e) => {
     const b = e.target.closest('button[data-act]');
-    if (!b) return;
+    if (!b || b.disabled) return;
     const id = b.dataset.id;
     const t = S.tasks.find((x) => x.id === id);
     if (!t) return;
-    try {
-      if (b.dataset.act === 'step') {
-        const to = Number(b.dataset.to);
-        await api('POST', `/api/tasks/${id}/progress`, { progress: to });
-        await loadState(true);
-        if (to >= 100) toast('تم إنجاز المهمة 100%');
-      } else if (b.dataset.act === 'done' || b.dataset.act === 'undone') {
-        await api('POST', `/api/tasks/${id}/done`, { done: b.dataset.act === 'done' });
-        await loadState(true);
-      } else if (b.dataset.act === 'plusday') {
-        await api('PUT', `/api/tasks/${id}`, {
-          assigneeId: t.assigneeId, title: t.title, details: t.details,
-          start: t.start, end: addDays(t.end, 1), day: t.day, progress: t.progress || 0,
-        });
-        await loadState(true);
-        toast(`تم تأجيل الموعد النهائي إلى ${fmtDate(addDays(t.end, 1))}`);
-      } else if (b.dataset.act === 'edit') {
-        openTask(t);
-      } else if (b.dataset.act === 'notes') {
-        openNotes(id);
-      } else if (b.dataset.act === 'del') {
-        if (!confirm(`حذف المهمة «${t.title}»؟`)) return;
-        await api('DELETE', `/api/tasks/${id}`);
-        await loadState(true);
-        toast('تم حذف المهمة');
+    const act = b.dataset.act;
+    if (act === 'edit') { openTask(t); return; }
+    if (act === 'notes') { openNotes(id); return; }
+    if (act === 'del' && !confirm(`حذف «${t.title}»؟`)) return;
+    await withBusy(b, async () => {
+      clearOpError();
+      try {
+        if (act === 'step') {
+          const to = Number(b.dataset.to);
+          try {
+            const saved = await api('POST', `/api/tasks/${id}/progress`, { progress: to, from: t.progress || 0 });
+            await loadState(true);
+            if (saved.progress >= 100) toast('تم إنجاز المهمة 100%');
+            else toast(`نسبة الإنجاز الآن ${saved.progress}%`);
+          } catch (err) {
+            // our own earlier attempt landed and the answer was lost: that is
+            // a success, not a conflict
+            if (err.status === 409 && err.task && err.task.progress === to) {
+              await loadState(true);
+              toast(`نسبة الإنجاز الآن ${to}%`);
+              return;
+            }
+            throw err;
+          }
+        } else if (act === 'done' || act === 'undone') {
+          await api('POST', `/api/tasks/${id}/done`, { done: act === 'done' });
+          await loadState(true);
+          toast(act === 'done' ? 'تم إغلاق المهمة كمكتملة' : 'أُعيد فتح المهمة');
+        } else if (act === 'plusday') {
+          const next = addDays(t.end, 1);
+          try {
+            await api('POST', `/api/tasks/${id}/extend`, { from: t.end });
+            await loadState(true);
+            toast(`تم تأجيل الموعد النهائي إلى ${fmtDate(next)}`);
+          } catch (err) {
+            if (err.status === 409 && err.task && err.task.end === next) {
+              await loadState(true);
+              toast(`تم تأجيل الموعد النهائي إلى ${fmtDate(next)}`);
+              return;
+            }
+            throw err;
+          }
+        } else if (act === 'del') {
+          try {
+            await api('DELETE', `/api/tasks/${id}`);
+          } catch (err) {
+            // already gone: an earlier attempt went through and the answer was lost
+            if (err.status !== 404) throw err;
+          }
+          await loadState(true);
+          toast('تم حذف المهمة');
+        }
+      } catch (err) {
+        // the write did not land: say so and show what the server really has
+        opError(`لم يتم الحفظ: ${err.message}`);
+        if (err.status === 409) await loadState(true);
       }
-    } catch (err) { toast(err.message); }
+    });
   });
 
   $('empFilter').addEventListener('change', (e) => { F.emp = e.target.value; renderList(); });
@@ -1016,6 +1189,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (t === 'tracking') openTracking();
     else if (t === 'cases') switchBoard('cases');
     else if (t === 'licenses') switchBoard('licenses');
+    else if (t === 'legal') switchBoard('legal');
     else switchBoard('tasks');
   }));
   $('btnTrNew').addEventListener('click', () => openTr(null));
