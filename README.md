@@ -46,6 +46,15 @@ column (`tasks`, `cases`, `licenses`, `legal`) and the page asks for one board a
 a time (`/api/state?board=legal`); rows written before that column existed belong
 to «المهام». The monthly report counts the employees' board only.
 
+### The three papers on a تصالح card
+
+Every card on «التصالحات» carries three toggles at its foot — «الزراعة»,
+«إفادة مجلس قروي», «التتبع الزمني» — one per paper the file needs. Red means it
+is not done, green means it is; the manager or the employee the file is assigned
+to flips them, and each one is its own column (`stage_plant`, `stage_council`,
+`stage_track`) written by `POST /api/tasks/{id}/stage`, so flipping a paper can
+never overwrite a title, a percentage or another paper.
+
 ## Saving safely
 
 Two people share one board from phones and the office PC, and the free server

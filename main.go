@@ -584,6 +584,50 @@ func (a *app) handleProgress(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, saved)
 }
 
+// handleTaskStage flips one of the three papers a reconciliation card carries:
+// الزراعة، إفادة مجلس قروي، التتبع الزمني. Only that one column moves.
+func (a *app) handleTaskStage(w http.ResponseWriter, r *http.Request) {
+	me, ok := a.requireUser(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Stage string `json:"stage"`
+		Done  bool   `json:"done"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	if in.Stage != "plant" && in.Stage != "council" && in.Stage != "track" {
+		fail(w, http.StatusBadRequest, "مرحلة غير معروفة")
+		return
+	}
+	id := r.PathValue("id")
+	cur, err := a.findTask(id)
+	if errors.Is(err, errNotFound) {
+		fail(w, http.StatusNotFound, "المهمة غير موجودة")
+		return
+	}
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "حدثت مشكلة في قاعدة البيانات")
+		return
+	}
+	if me.Role != RoleManager && cur.AssigneeID != me.ID {
+		fail(w, http.StatusForbidden, "هذه المهمة ليست مسندة إليك")
+		return
+	}
+	saved, err := a.store.SetTaskStage(id, in.Stage, in.Done)
+	if errors.Is(err, errNotFound) {
+		fail(w, http.StatusNotFound, "المهمة غير موجودة")
+		return
+	}
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "تعذّر حفظ الحالة")
+		return
+	}
+	writeJSON(w, http.StatusOK, saved)
+}
+
 // handleExtend pushes the deadline one day further. It is its own small write
 // instead of a full edit, so pressing «+ يوم» on a card can never overwrite a
 // percentage or a title that changed since the card was drawn.
@@ -874,6 +918,7 @@ func main() {
 	mux.HandleFunc("POST /api/tasks/{id}/done", a.handleDone)
 	mux.HandleFunc("POST /api/tasks/{id}/progress", a.handleProgress)
 	mux.HandleFunc("POST /api/tasks/{id}/extend", a.handleExtend)
+	mux.HandleFunc("POST /api/tasks/{id}/stage", a.handleTaskStage)
 	mux.HandleFunc("DELETE /api/tasks/{id}", a.handleDeleteTask)
 	mux.HandleFunc("GET /api/tasks/{id}/notes", a.handleNotesList)
 	mux.HandleFunc("POST /api/tasks/{id}/notes", a.handleNoteCreate)

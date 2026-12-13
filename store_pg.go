@@ -73,6 +73,13 @@ UPDATE tasks SET progress = 100 WHERE done = true AND progress = 0;
 // accident: rev counts the writes to a row, and op_id marks the save attempt
 // that created it so a retried request returns the first row instead of adding
 // a second one.
+// caseStagesSchemaSQL adds the three papers a reconciliation file carries.
+const caseStagesSchemaSQL = `
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS stage_plant BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS stage_council BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS stage_track BOOLEAN NOT NULL DEFAULT FALSE;
+`
+
 const saveGuardSchemaSQL = `
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS rev INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS op_id TEXT;
@@ -93,7 +100,7 @@ func newPGStore(dsn string) (*pgStore, error) {
 		db.Close()
 		return nil, err
 	}
-	if _, err := db.Exec(schemaSQL + trackingSchemaSQL + notesSchemaSQL + boardSchemaSQL + progressSchemaSQL + saveGuardSchemaSQL); err != nil {
+	if _, err := db.Exec(schemaSQL + trackingSchemaSQL + notesSchemaSQL + boardSchemaSQL + progressSchemaSQL + saveGuardSchemaSQL + caseStagesSchemaSQL); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -210,13 +217,14 @@ func (s *pgStore) PruneSessions(now time.Time) error {
 const taskColumns = `id,assignee_id,assignee,title,details,
 	to_char(start_date,'YYYY-MM-DD'),to_char(end_date,'YYYY-MM-DD'),
 	to_char(day,'YYYY-MM-DD'),to_char(current_day,'YYYY-MM-DD'),COALESCE(to_char(done_day,'YYYY-MM-DD'),''),
-	done,created_at,updated_at,created_by,board,progress,rev`
+	done,created_at,updated_at,created_by,board,progress,rev,stage_plant,stage_council,stage_track`
 
 func scanTask(sc interface{ Scan(...any) error }) (Task, error) {
 	var t Task
 	err := sc.Scan(&t.ID, &t.AssigneeID, &t.Assignee, &t.Title, &t.Details,
 		&t.Start, &t.End, &t.Day, &t.CurrentDay, &t.DoneAt,
-		&t.Done, &t.CreatedAt, &t.UpdatedAt, &t.CreatedBy, &t.Board, &t.Progress, &t.Rev)
+		&t.Done, &t.CreatedAt, &t.UpdatedAt, &t.CreatedBy, &t.Board, &t.Progress, &t.Rev,
+		&t.Plant, &t.Council, &t.Track)
 	return t, err
 }
 
@@ -337,6 +345,22 @@ func (s *pgStore) SetProgressFrom(id string, from, progress int, day string) (Ta
 	t, err := scanTask(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Task{}, s.staleOrMissing(id)
+	}
+	return t, err
+}
+
+// SetTaskStage flips one of the three paper toggles: الزراعة، إفادة مجلس قروي،
+// التتبع الزمني. It only touches that one column.
+func (s *pgStore) SetTaskStage(id, stage string, done bool) (Task, error) {
+	col := map[string]string{"plant": "stage_plant", "council": "stage_council", "track": "stage_track"}[stage]
+	if col == "" {
+		return Task{}, errNotFound
+	}
+	row := s.db.QueryRow(`UPDATE tasks SET `+col+`=$2, updated_at=now(), rev=rev+1
+		WHERE id=$1 RETURNING `+taskColumns, id, done)
+	t, err := scanTask(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Task{}, errNotFound
 	}
 	return t, err
 }

@@ -68,6 +68,11 @@ type Task struct {
 	// OpID is the id of the save attempt that created the row: a retry after a
 	// dropped connection carries the same one, so it cannot create a second row.
 	OpID string `json:"-"`
+	// The three papers a reconciliation file needs, each a toggle of its own:
+	// الزراعة، إفادة مجلس قروي، التتبع الزمني.
+	Plant   bool `json:"plant"`
+	Council bool `json:"council"`
+	Track   bool `json:"track"`
 }
 
 // OnDay reports whether the task belongs to day d: it was added on or before d
@@ -108,6 +113,8 @@ type Store interface {
 	// ExtendEnd adds a day to the deadline, guarded by the deadline the page
 	// was looking at.
 	ExtendEnd(id, fromEnd, day string) (Task, error)
+	// SetTaskStage flips one of the three paper toggles on a task.
+	SetTaskStage(id, stage string, done bool) (Task, error)
 	DeleteTask(id string) error
 	ListNotes(taskID string) ([]Note, error)
 	CreateNote(n Note) (Note, error)

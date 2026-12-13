@@ -525,6 +525,21 @@ function renderList() {
       actions += `<button class="btn link danger sm" data-act="del" data-id="${t.id}">حذف</button>`;
     }
 
+    // every تصالح file carries its three papers at the foot of the card
+    const papers = BOARD === 'cases'
+      ? `<div class="card-stages">${PAPERS.map(([key, label, icon]) => {
+          const on = !!t[key];
+          const canFlip = S.isManager || mine;
+          const tag = canFlip ? 'button' : 'span';
+          const attrs = canFlip
+            ? ` type="button" data-act="stage" data-stage="${key}" data-id="${t.id}" data-on="${on ? '1' : '0'}"`
+            : '';
+          return `<${tag} class="paper ${on ? 'on' : 'off'}"${attrs} title="${label}: ${on ? 'تم' : 'لم يتم بعد'}" aria-pressed="${on ? 'true' : 'false'}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icon}</svg>
+            <b>${label}</b><em>${on ? 'تم' : 'لم يتم'}</em>
+          </${tag}>`;
+        }).join('')}</div>`
+      : '';
     return `<article class="card st-${st}">
       <div class="card-body">
         <div class="card-main">
@@ -546,6 +561,7 @@ function renderList() {
         </div>
       </div>
       ${actions ? `<div class="card-actions">${actions}</div>` : ''}
+      ${papers}
     </article>`;
   }).join('');
 }
@@ -912,6 +928,14 @@ let TF = { q: '', emp: '' };
 let editingTrId = null;
 let trTimer = null;
 let trLastJSON = '';
+/* The three papers every reconciliation file needs, each a toggle of its own,
+   sitting at the foot of the card: الزراعة، إفادة مجلس قروي، التتبع الزمني. */
+const PAPERS = [
+  ['plant', 'الزراعة', '<path d="M12 21v-7"/><path d="M12 14c0-4.4 3.4-7 8-7 0 4.4-3.4 7-8 7z"/><path d="M12 17c-4.4 0-8-2.6-8-7 4.4 0 8 2.6 8 7z"/>'],
+  ['council', 'إفادة مجلس قروي', '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M8.5 12.5h7"/><path d="M8.5 16h4.5"/>'],
+  ['track', 'التتبع الزمني', '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>'],
+];
+
 const STAGES = [
   ['supply', 'توريد', '<path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/>'],
   ['inspect', 'معاينة', '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/><path d="M8.5 11l2 2 3.5-4"/>'],
@@ -1112,6 +1136,22 @@ document.addEventListener('DOMContentLoaded', () => {
     if (act === 'edit') { openTask(t); return; }
     if (act === 'notes') { openNotes(id); return; }
     if (act === 'del' && !confirm(`حذف «${t.title}»؟`)) return;
+    if (act === 'stage') {
+      const stage = b.dataset.stage;
+      const on = b.dataset.on !== '1';
+      await withBusy(b, async () => {
+        clearOpError();
+        try {
+          await api('POST', `/api/tasks/${id}/stage`, { stage, done: on });
+          await loadState(true);
+          const label = (PAPERS.find((p) => p[0] === stage) || [, ''])[1];
+          toast(on ? `${label}: تم` : `${label}: لم يتم`);
+        } catch (err) {
+          opError(`لم يتم الحفظ: ${err.message}`);
+        }
+      });
+      return;
+    }
     await withBusy(b, async () => {
       clearOpError();
       try {

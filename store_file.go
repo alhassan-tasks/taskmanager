@@ -258,6 +258,30 @@ func (s *fileStore) SetProgressFrom(id string, from, progress int, day string) (
 	return Task{}, errNotFound
 }
 
+func (s *fileStore) SetTaskStage(id, stage string, done bool) (Task, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.data.Tasks {
+		if s.data.Tasks[i].ID == id {
+			t := &s.data.Tasks[i]
+			switch stage {
+			case "plant":
+				t.Plant = done
+			case "council":
+				t.Council = done
+			case "track":
+				t.Track = done
+			default:
+				return Task{}, errNotFound
+			}
+			t.UpdatedAt = time.Now()
+			t.Rev++
+			return *t, s.saveLocked()
+		}
+	}
+	return Task{}, errNotFound
+}
+
 func (s *fileStore) ExtendEnd(id, fromEnd, day string) (Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
