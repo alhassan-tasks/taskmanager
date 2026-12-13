@@ -698,6 +698,17 @@ button.stage.off:hover{box-shadow:0 6px 16px rgba(224,0,0,.36)}
 span.paper{cursor:default}
 button.paper:hover{box-shadow:0 6px 16px rgba(10,22,38,.18)}
 button.paper:active{transform:scale(.97)}
+/* A completed card is solid vivid green and an overdue one sits in a light red
+   frame, so the icon colours have to change there or they disappear into it:
+   done reads pale green with dark green text, not-done reads deep maroon. */
+.card.st-done .card-stages{border-top-color:rgba(255,255,255,.35)}
+.card.st-done .paper.on{background:#e8fbee;border-color:#fff;color:#0b5c25;box-shadow:0 3px 12px rgba(4,40,16,.35)}
+.card.st-done .paper.on b,.card.st-done .paper.on em{color:#0b5c25}
+.card.st-done .paper.off{background:#7d0f14;border-color:#fff;box-shadow:0 3px 12px rgba(4,40,16,.28)}
+.card.st-done .paper.off b,.card.st-done .paper.off em{color:#fff}
+.card.st-late .paper.off{background:#8c1010;border-color:#fff;box-shadow:0 3px 10px rgba(140,16,16,.35)}
+.card.st-late .paper.off b,.card.st-late .paper.off em{color:#fff}
+
 @media (max-width:520px){
   .card-stages{gap:6px;padding:9px 10px 10px}
   .paper{padding:6px 4px;gap:2px}
