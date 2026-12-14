@@ -121,6 +121,18 @@ type Store interface {
 	NoteByID(id string) (Note, error)
 	DeleteNote(id string) error
 	NotesCount() (map[string]int, error)
+	// الحضور: the attendance list, the marks, and the rows behind them.
+	ListStaff() ([]Staff, error)
+	StaffByID(id string) (Staff, error)
+	CreateStaff(s Staff) (Staff, error)
+	UpdateStaff(id, name, phone string, active bool) (Staff, error)
+	AttendanceDay(day string) ([]Attendance, error)
+	AttendanceMonth(month string) ([]Attendance, error)
+	// MarkAttendance stores «حاضر» or «انصراف». When that mark is already
+	// there it returns the stored row with errAlready and writes nothing.
+	MarkAttendance(staff Staff, day, kind string, m AttMark) (Attendance, error)
+	DeleteAttendance(id string) error
+
 	ListTracking() ([]Tracking, error)
 	CreateTracking(t Tracking) (Tracking, error)
 	UpdateTracking(id, assigneeID, assignee, name string) (Tracking, error)

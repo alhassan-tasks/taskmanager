@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f5d55">
+<title>حضور الموظفين — NILE ATTEND</title>
+<link rel="manifest" href="/attendance/manifest.json">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f5d55'/%3E%3Cpath d='M16 7c-3.6 0-6.5 2.9-6.5 6.5 0 4.6 6.5 11 6.5 11s6.5-6.4 6.5-11C22.5 9.9 19.6 7 16 7z' fill='none' stroke='%2337e0b0' stroke-width='2.2'/%3E%3Ccircle cx='16' cy='13.5' r='2.4' fill='%2337e0b0'/%3E%3C/svg%3E">
+<link rel="apple-touch-icon" href="/attendance/icon-192.png">
+<link rel="stylesheet" href="/attendance/style.css">
+</head>
+<body>
+<div id="boot" class="boot" role="status"><div class="boot-ring"></div><p>جارٍ التحميل…</p></div>
+
+<header class="bar">
+  <div class="bar-in">
+    <div class="brand">
+      <span class="mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-6.1 7-11a7 7 0 1 0-14 0c0 4.9 7 11 7 11z"/><circle cx="12" cy="10" r="2.6"/></svg>
+      </span>
+      <span class="brand-text">
+        <b>حضور الموظفين</b>
+        <i id="barSub">سجّل حضورك وانصرافك من موبايلك</i>
+      </span>
+    </div>
+    <div class="bar-actions">
+      <button id="btnAdmin" class="btn ghost-light" hidden>لوحة المدير</button>
+      <button id="btnBack" class="btn ghost-light" hidden>تسجيل الحضور</button>
+    </div>
+  </div>
+</header>
+
+<!-- ============ the employee screen ============ -->
+<main id="screen-checkin" class="wrap">
+  <section class="card punch">
+    <label for="who">اختار اسمك</label>
+    <select id="who" class="big-select"></select>
+    <p id="myState" class="mystate"></p>
+    <div class="punch-btns">
+      <button id="btnIn" class="punch in" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+        حاضر
+      </button>
+      <button id="btnOut" class="punch out" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h9"/></svg>
+        انصراف
+      </button>
+    </div>
+    <p class="hint">لازم تسمح للمتصفح بالوصول للموقع. الساعة واللوكيشن بيتسجلوا لحظة الضغط.</p>
+    <p class="hint" id="geoNote" hidden></p>
+  </section>
+
+  <section class="counts" aria-label="حصيلة اليوم">
+    <div class="cnt present"><b id="cPresent">0</b><span>حاضر النهارده</span></div>
+    <div class="cnt absent"><b id="cAbsent">0</b><span>غايب</span></div>
+    <div class="cnt total"><b id="cTotal">0</b><span>الإجمالي</span></div>
+  </section>
+
+  <section class="card">
+    <div class="list-head">
+      <h2>اللي حضروا النهارده</h2>
+      <span id="dayLabel" class="muted"></span>
+    </div>
+    <div id="todayList" class="today-list"></div>
+  </section>
+
+  <p class="foot-note">NILE ATTEND — الساعة واللوكيشن بيتسجلوا من السيرفر ومن موبايلك.</p>
+</main>
+
+<!-- ============ the manager screen ============ -->
+<main id="screen-admin" class="wrap" hidden>
+  <nav class="subtabs" aria-label="أقسام لوحة المدير">
+    <button class="subtab is-on" data-view="today" type="button">اليوم</button>
+    <button class="subtab" data-view="month" type="button">الشهر</button>
+    <button class="subtab" data-view="staff" type="button">الموظفون</button>
+  </nav>
+
+  <section id="view-today">
+    <div class="toolbar">
+      <input type="date" id="dayPick" class="date-input" aria-label="اختيار يوم">
+      <button class="btn ghost" id="btnToday" type="button">اليوم</button>
+      <span id="adminDayLabel" class="muted"></span>
+    </div>
+    <section class="counts small">
+      <div class="cnt present"><b id="aPresent">0</b><span>حاضر</span></div>
+      <div class="cnt absent"><b id="aAbsent">0</b><span>غايب</span></div>
+      <div class="cnt total"><b id="aTotal">0</b><span>الإجمالي</span></div>
+    </section>
+    <div class="table-wrap">
+      <table class="tbl" id="dayTable">
+        <thead>
+          <tr><th>الموظف</th><th>الحضور</th><th>الانصراف</th><th>الدقة</th><th>اللوكيشن</th><th></th></tr>
+        </thead>
+        <tbody id="dayBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="view-month" hidden>
+    <div class="toolbar">
+      <input type="month" id="monthPick" class="date-input" aria-label="اختيار شهر">
+      <button class="btn ghost" id="btnMonthPrint" type="button">طباعة</button>
+    </div>
+    <div class="table-wrap">
+      <table class="tbl">
+        <thead>
+          <tr><th>الموظف</th><th>أيام الحضور</th><th>أيام الغياب</th><th>متوسط الحضور</th></tr>
+        </thead>
+        <tbody id="monthBody"></tbody>
+      </table>
+    </div>
+    <p class="hint">أيام العمل = الأيام اللي فيها حضور لأي موظف في الشهر. الغياب بيتحسب من أول يوم للموظف في القايمة لحد النهارده.</p>
+  </section>
+
+  <section id="view-staff" hidden>
+    <div class="toolbar">
+      <button class="btn primary" id="btnAddStaff" type="button">+ موظف جديد</button>
+      <button class="btn ghost" id="btnImport" type="button">استيراد الأسماء من NILE TASK</button>
+    </div>
+    <div class="table-wrap">
+      <table class="tbl">
+        <thead><tr><th>الاسم</th><th>الموبايل</th><th>الحالة</th><th></th></tr></thead>
+        <tbody id="staffBody"></tbody>
+      </table>
+    </div>
+    <p class="hint">الاستيراد بينسخ أسماء الحسابات اللي في NILE TASK، وما بيكررش الاسم الموجود.</p>
+  </section>
+</main>
+
+<!-- ============ manager sign-in ============ -->
+<div class="overlay" id="loginOverlay" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="loginTitle">
+    <div class="modal-head">
+      <h2 id="loginTitle">دخول المدير</h2>
+      <button class="x" id="loginClose" aria-label="إغلاق" type="button">×</button>
+    </div>
+    <form id="loginForm" novalidate>
+      <div class="field">
+        <label for="lEmail">البريد الإلكتروني</label>
+        <input id="lEmail" type="email" dir="ltr" autocomplete="username" placeholder="name@example.com">
+      </div>
+      <div class="field">
+        <label for="lPass">كلمة المرور</label>
+        <input id="lPass" type="password" autocomplete="current-password">
+      </div>
+      <p class="form-error" id="loginError" hidden></p>
+      <p class="hint">نفس حساب المدير اللي بتفتح بيه NILE TASK.</p>
+      <div class="modal-actions">
+        <button type="button" class="btn ghost" id="loginCancel">إلغاء</button>
+        <button type="submit" class="btn primary">دخول</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ============ add / edit an employee ============ -->
+<div class="overlay" id="staffOverlay" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="staffTitle">
+    <div class="modal-head">
+      <h2 id="staffTitle">موظف جديد</h2>
+      <button class="x" id="staffClose" aria-label="إغلاق" type="button">×</button>
+    </div>
+    <form id="staffForm" novalidate>
+      <div class="field">
+        <label for="sName">اسم الموظف</label>
+        <input id="sName" autocomplete="off" placeholder="الاسم زي ما هو مكتوب">
+      </div>
+      <div class="field">
+        <label for="sPhone">الموبايل <span class="opt">(اختياري)</span></label>
+        <input id="sPhone" dir="ltr" inputmode="tel" autocomplete="off" placeholder="01xxxxxxxxx">
+      </div>
+      <label class="check" id="activeWrap" hidden>
+        <input type="checkbox" id="sActive"> <span>على القايمة (يقدر يسجل حضوره)</span>
+      </label>
+      <p class="form-error" id="staffError" hidden></p>
+      <div class="modal-actions">
+        <button type="button" class="btn ghost" id="staffCancel">إلغاء</button>
+        <button type="submit" class="btn primary">حفظ</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="/attendance/app.js"></script>
+</body>
+</html>

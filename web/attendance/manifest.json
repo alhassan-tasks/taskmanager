@@ -1,0 +1,18 @@
+{
+  "name": "NILE ATTEND — حضور الموظفين",
+  "short_name": "الحضور",
+  "description": "تسجيل حضور وانصراف الموظفين باللوكيشن والساعة، ومتابعة الحضور اليومي والشهري.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/attendance/",
+  "scope": "/attendance/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#eef4f3",
+  "theme_color": "#0f5d55",
+  "icons": [
+    { "src": "/attendance/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/attendance/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/attendance/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

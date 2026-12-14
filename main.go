@@ -27,6 +27,7 @@ type app struct {
 
 	// NILE SAVE: limits for the /downloader page probe.
 	probeRL     *rateLimiter
+	attRL       *rateLimiter // marks per address on the attendance screen
 	probeGlobal *rateLimiter
 	probeSem    chan struct{}
 }
@@ -896,6 +897,7 @@ func main() {
 		rl:          newRateLimiter(10, 15*time.Minute),
 		secure:      os.Getenv("COOKIE_SECURE") == "1",
 		probeRL:     newRateLimiter(30, time.Minute),
+		attRL:       newRateLimiter(60, 10*time.Minute),
 		probeGlobal: newRateLimiter(90, time.Minute),
 		probeSem:    make(chan struct{}, 4),
 	}
@@ -928,6 +930,14 @@ func main() {
 	mux.HandleFunc("POST /api/users/{id}/password", a.handleResetPassword)
 	mux.HandleFunc("POST /api/users/{id}/active", a.handleSetActive)
 	mux.HandleFunc("POST /api/me/password", a.handleMyPassword)
+	// الحضور: the attendance app, served at /attendance/ with its own API.
+	mux.HandleFunc("GET /api/att/state", a.handleAttState)
+	mux.HandleFunc("POST /api/att/staff", a.handleAttStaffCreate)
+	mux.HandleFunc("PUT /api/att/staff/{id}", a.handleAttStaffUpdate)
+	mux.HandleFunc("POST /api/att/import", a.handleAttImport)
+	mux.HandleFunc("POST /api/att/{id}/{kind}", a.handleAttMark)
+	mux.HandleFunc("DELETE /api/att/{id}", a.handleAttDelete)
+
 	mux.HandleFunc("GET /api/tracking", a.handleTrackingList)
 	mux.HandleFunc("POST /api/tracking", a.handleTrackingCreate)
 	mux.HandleFunc("PUT /api/tracking/{id}", a.handleTrackingUpdate)

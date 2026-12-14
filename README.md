@@ -98,6 +98,32 @@ inside the service, so once it has been opened it stays up:
   loop is running; the logs carry the first ping, any change of state, and one
   summary line an hour.
 
+## الحضور — NILE ATTEND (its own app at /attendance/)
+
+A separate installable app on the same service, for attendance by location. It
+has its own page, its own manifest and icon, its own screens and its own
+tables (`att_staff`, `attendance`); nothing is shared with the task board
+except the server and the database instance.
+
+- The employee opens `/attendance/`, picks his name and taps «حاضر». The
+  browser asks for location permission; the server stores the time it saw and
+  the coordinates and accuracy the phone reported. «انصراف» closes the same
+  day. The time is always the server's, read in `Africa/Cairo`.
+- One row per employee per day (`UNIQUE (staff_id, day)`). A second «حاضر» the
+  same day is refused with the time already stored, in Arabic, and nothing is
+  written.
+- Without a manager session the page shows only the names to pick, the times of
+  today's marks and the counts. The coordinates, the monthly rows and the staff
+  list come back only to a signed-in manager, who signs in with his own task
+  board account on the same site.
+- The manager screen has today's list (times, accuracy, coordinates, a maps
+  link, and a delete), the month (days attended, days absent, average arrival;
+  a working day is a day someone attended, so a holiday is not counted as
+  absence for everyone) and the staff list (add, edit, deactivate, plus an
+  optional import of the account names).
+- `manifest.json`, `sw.js` and the two icons make it installable on Android; the
+  service worker caches the shell only and never the API.
+
 ## Run it locally
 
 ```bash
@@ -152,6 +178,8 @@ store_pg.go    Postgres implementation (hosted)
 store_file.go  JSON-file implementation (local, single server)
 notes.go       task notes: model, store methods, handlers
 keepalive.go   self-ping that keeps the free instance from spinning down
+attendance.go  الحضور: staff, marks, handlers, both stores
+web/attendance/  the attendance app (NILE ATTEND): its own page, CSS, manifest, icons
 web/           the whole UI: index.html, style.css, app.js (no build step)
 ```
 
