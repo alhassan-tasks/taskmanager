@@ -83,6 +83,21 @@ twice or overwriting someone else's change:
 - **Failures leave a trace.** 5xx, 409 and slow requests are logged with the
   method, path, status, duration and the Arabic error.
 
+## Staying awake on the free plan
+
+A free Render web service spins down after about fifteen minutes without
+inbound traffic, and the next visit then waits ~50 seconds for it to wake.
+`keepalive.go` pings the service's own public address every ten minutes, from
+inside the service, so once it has been opened it stays up:
+
+- the target is `RENDER_EXTERNAL_URL` (set by Render); `RENDER_EXTERNAL_HOSTNAME`
+  and `APP_PUBLIC_URL` are fallbacks, and the last resort is the service URL;
+- the loop starts after the listener is open, runs in its own goroutine, and a
+  ping that fails or panics is caught, so it can never delay or crash a request;
+- `GET /healthz` answers `ok keepalive_pings=N last_ping=<time>`, which shows the
+  loop is running; the logs carry the first ping, any change of state, and one
+  summary line an hour.
+
 ## Run it locally
 
 ```bash
@@ -136,6 +151,7 @@ store.go       models + the Store interface
 store_pg.go    Postgres implementation (hosted)
 store_file.go  JSON-file implementation (local, single server)
 notes.go       task notes: model, store methods, handlers
+keepalive.go   self-ping that keeps the free instance from spinning down
 web/           the whole UI: index.html, style.css, app.js (no build step)
 ```
 

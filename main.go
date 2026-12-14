@@ -7,6 +7,7 @@ import (
 	"flag"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"strconv"
@@ -932,9 +933,7 @@ func main() {
 	mux.HandleFunc("PUT /api/tracking/{id}", a.handleTrackingUpdate)
 	mux.HandleFunc("POST /api/tracking/{id}/stage", a.handleTrackingStage)
 	mux.HandleFunc("DELETE /api/tracking/{id}", a.handleTrackingDelete)
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("ok"))
-	})
+	mux.HandleFunc("GET /healthz", handleHealthz)
 
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -986,7 +985,14 @@ func main() {
 		WriteTimeout: 90 * time.Second,
 		IdleTimeout:  60 * time.Second,
 	}
-	if err := srv.ListenAndServe(); err != nil {
+	// The listener is open before the keep-alive starts, so its first ping has
+	// something to answer it.
+	ln, err := net.Listen("tcp", listen)
+	if err != nil {
+		log.Fatal(err)
+	}
+	startKeepAlive()
+	if err := srv.Serve(ln); err != nil {
 		log.Fatal(err)
 	}
 }
