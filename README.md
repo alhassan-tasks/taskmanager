@@ -116,7 +116,8 @@ except the server and the database instance.
   the manager.
 - The manager can set a work location (`att_settings`) and a radius. Every mark
   is measured against it: a check-in from outside is stored normally and
-  labelled «خارج النطاق» with the distance, never rejected.
+  labelled «خارج النطاق» with the distance, never rejected. The manager can
+  clear it again.
 - One row per employee per day (`UNIQUE (staff_id, day)`). A second «حاضر» the
   same day is refused with the time already stored, in Arabic, and nothing is
   written.

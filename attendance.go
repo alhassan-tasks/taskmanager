@@ -483,8 +483,18 @@ func (a *app) handleAttSettingsSave(w http.ResponseWriter, r *http.Request) {
 		Lat    *float64 `json:"lat"`
 		Lon    *float64 `json:"lon"`
 		Radius *float64 `json:"radius"`
+		Clear  bool     `json:"clear"`
 	}
 	if !decode(w, r, &in) {
+		return
+	}
+	if in.Clear {
+		saved, err := a.store.SaveAttSettings(AttSettings{})
+		if err != nil {
+			fail(w, http.StatusInternalServerError, "تعذّر مسح موقع العمل")
+			return
+		}
+		writeJSON(w, http.StatusOK, saved)
 		return
 	}
 	if in.Lat == nil || in.Lon == nil {
@@ -761,6 +771,12 @@ func (s *pgStore) GetAttSettings() (AttSettings, error) {
 }
 
 func (s *pgStore) SaveAttSettings(a AttSettings) (AttSettings, error) {
+	if !a.Set {
+		if _, err := s.db.Exec(`DELETE FROM att_settings WHERE k IN ('work_lat','work_lon','work_radius')`); err != nil {
+			return AttSettings{}, err
+		}
+		return AttSettings{}, nil
+	}
 	pairs := map[string]float64{"work_lat": a.Lat, "work_lon": a.Lon, "work_radius": a.Radius}
 	for k, v := range pairs {
 		if _, err := s.db.Exec(`INSERT INTO att_settings (k,v) VALUES ($1,$2)

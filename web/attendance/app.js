@@ -620,6 +620,19 @@ document.addEventListener('DOMContentLoaded', () => {
     if (e.target.value.trim()) $('sRequireCode').checked = true;
   });
 
+  $('btnClearSettings').addEventListener('click', async () => {
+    if (!confirm('مسح موقع العمل؟ بعد كده مفيش تسجيل هيتعلّم «خارج النطاق».')) return;
+    try {
+      await api('PUT', '/api/att/settings', { clear: true });
+      $('wLat').value = ''; $('wLon').value = ''; $('wRadius').value = '150';
+      await load(true);
+      renderAdmin();
+      toast('تم مسح موقع العمل');
+    } catch (er) {
+      opError('لم يتم المسح: ' + er.message);
+    }
+  });
+
   $('staffClose').addEventListener('click', closeStaff);
   $('staffCancel').addEventListener('click', closeStaff);
   $('staffForm').addEventListener('submit', submitStaff);
