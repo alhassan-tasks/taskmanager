@@ -57,21 +57,8 @@
     <p class="hint" id="geoNote" hidden></p>
   </section>
 
-  <section class="counts" aria-label="حصيلة اليوم">
-    <div class="cnt present"><b id="cPresent">0</b><span>حاضر النهارده</span></div>
-    <div class="cnt absent"><b id="cAbsent">0</b><span>غايب</span></div>
-    <div class="cnt total"><b id="cTotal">0</b><span>الإجمالي</span></div>
-  </section>
-
-  <section class="card">
-    <div class="list-head">
-      <h2>اللي حضروا النهارده</h2>
-      <span id="dayLabel" class="muted"></span>
-    </div>
-    <div id="todayList" class="today-list"></div>
-  </section>
-
-  <p class="foot-note">NILE ATTEND — الساعة واللوكيشن بيتسجلوا من السيرفر ومن موبايلك.</p>
+  <p class="foot-note">NILE ATTEND — الساعة واللوكيشن بيتسجلوا من السيرفر ومن موبايلك.
+    الحضور والغياب واللوكيشن بيتشافوا في لوحة المدير بس.</p>
 </main>
 
 <!-- ============ the manager screen ============ -->
@@ -84,6 +71,10 @@
   </nav>
 
   <section id="view-today">
+    <div class="notice warn" id="fenceNote" hidden>
+      <span>موقع العمل مش متحدد، فمفيش تسجيل بيتعلّم «خارج النطاق» دلوقتي.</span>
+      <button class="btn link" id="btnGoFence" type="button">حدّد موقع العمل</button>
+    </div>
     <div class="toolbar">
       <input type="date" id="dayPick" class="date-input" aria-label="اختيار يوم">
       <button class="btn ghost" id="btnToday" type="button">اليوم</button>
@@ -112,12 +103,12 @@
     <div class="table-wrap">
       <table class="tbl">
         <thead>
-          <tr><th>الموظف</th><th>أيام الحضور</th><th>أيام الغياب</th><th>متوسط الحضور</th></tr>
+          <tr><th>الموظف</th><th>أيام فيها تسجيل</th><th>أيام من غير تسجيل</th><th>متوسط وقت الحضور</th></tr>
         </thead>
         <tbody id="monthBody"></tbody>
       </table>
     </div>
-    <p class="hint">أيام العمل = الأيام اللي فيها حضور لأي موظف في الشهر. الغياب بيتحسب من أول يوم للموظف في القايمة لحد النهارده.</p>
+    <p class="hint">«أيام من غير تسجيل» بتعدّ الأيام اللي فيها تسجيل لباقي الفريق والموظف ما سجّلش فيها، من أول يوم ليه في القايمة لحد النهارده. دي مش أيام عمل رسمية ومش رقم مرتبات.</p>
   </section>
 
   <section id="view-staff" hidden>
@@ -210,6 +201,7 @@
       <label class="check">
         <input type="checkbox" id="sRequireCode"> <span>اطلب الكود عند تسجيل الحضور</span>
       </label>
+      <p class="hint">مقفول افتراضيًا: الموظف بيسجل بضغطة واحدة. لو علّمت الخانة، لازم يكتب الكود قبل ما يسجل.</p>
       <label class="check" id="activeWrap" hidden>
         <input type="checkbox" id="sActive"> <span>على القايمة (يقدر يسجل حضوره)</span>
       </label>

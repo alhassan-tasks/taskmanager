@@ -154,15 +154,9 @@ function showScreen(which) {
 }
 
 /* ------------------------------ the employee screen ------------------------------ */
-function personName(id) {
-  const p = (S.people || []).find((x) => x.id === id);
-  if (p) return p.name;
-  const st = (S.staff || []).find((x) => x.id === id);
-  return st ? st.name : '';
-}
-function recordOf(staffId) {
-  return (S.records || []).find((r) => r.staffId === staffId) || null;
-}
+/* LAST remembers what this browser just saved, so the person sees his own
+   time straight after the tap. Nothing about anyone else is ever fetched. */
+const LAST = {};
 
 function renderCheckin() {
   const sel = $('who');
@@ -174,54 +168,26 @@ function renderCheckin() {
   if (remembered && people.some((p) => p.id === remembered)) sel.value = remembered;
   else if (people.length) sel.value = people[0].id;
 
-  const c = S.counts || { present: 0, absent: 0, total: 0 };
-  $('cPresent').textContent = c.present;
-  $('cAbsent').textContent = c.absent;
-  $('cTotal').textContent = c.total;
-  $('dayLabel').textContent = fmtDay(S.day);
-
   const person = people.find((p) => p.id === sel.value) || null;
   const needsCode = !!(person && person.codeRequired);
   $('codeWrap').hidden = !needsCode;
   if (!needsCode) $('codeInput').value = '';
 
-  const rec = recordOf(sel.value);
   const st = $('myState');
+  const last = LAST[sel.value];
   if (!people.length) {
     st.className = 'mystate warn';
     st.textContent = 'القايمة فاضية. المدير يضيف الموظفين من «لوحة المدير».';
-  } else if (rec && rec.inAt && rec.outAt) {
-    st.className = 'mystate ok';
-    st.textContent = `سجلت حضورك ${cairoTime(rec.inAt)} وانصرافك ${cairoTime(rec.outAt)}`;
-  } else if (rec && rec.inAt) {
-    st.className = 'mystate ok';
-    st.textContent = `سجلت حضورك الساعة ${cairoTime(rec.inAt)} — لما تمشي اضغط انصراف`;
-  } else if (rec && rec.outAt) {
-    st.className = 'mystate warn';
-    st.textContent = `سجلت انصرافك ${cairoTime(rec.outAt)} من غير حضور`;
+  } else if (last) {
+    st.className = 'mystate ' + (last.cls || '');
+    st.textContent = last.text;
+  } else if (needsCode) {
+    st.className = 'mystate';
+    st.textContent = 'اكتب الكود بتاعك وبعدين اضغط حاضر أو انصراف';
   } else {
     st.className = 'mystate';
-    st.textContent = 'لسه ما سجلتش حضورك النهارده';
+    st.textContent = 'اضغط حاضر لما توصل، وانصراف لما تمشي';
   }
-
-  const rows = (S.records || [])
-    .filter((r) => r.inAt || r.outAt)
-    .map((r) => {
-      const name = personName(r.staffId);
-      if (!name) return '';
-      const tags = [];
-      if (r.inAt) tags.push(`<span class="tag in">حضور ${cairoTime(r.inAt)}</span>`);
-      if (r.outAt) tags.push(`<span class="tag out">انصراف ${cairoTime(r.outAt)}</span>`);
-      return `<div class="who">
-        <span class="ava" aria-hidden="true">${esc(name.trim().charAt(0))}</span>
-        <span class="nm">${esc(name)}</span>
-        <span class="times">${tags.join('')}</span>
-      </div>`;
-    })
-    .filter(Boolean);
-  $('todayList').innerHTML = rows.length
-    ? rows.join('')
-    : `<div class="empty-list">لسه محدش سجل حضوره النهارده.</div>`;
 }
 
 /* ------------------------------ location ------------------------------ */
@@ -266,15 +232,22 @@ async function mark(kind, btn) {
     if (person && person.codeRequired) body.code = code;
     const saved = await api('POST', `/api/att/${id}/${kind}`, body);
     $('codeInput').value = '';
+    const parts = [];
+    if (saved && saved.in) parts.push(`حضور ${cairoTime(saved.in.at)}`);
+    if (saved && saved.out) parts.push(`انصراف ${cairoTime(saved.out.at)}`);
+    LAST[id] = {
+      cls: saved && saved.outside ? 'warn' : 'ok',
+      text: (kind === 'in' ? 'تم تسجيل حضورك' : 'تم تسجيل انصرافك') +
+        (parts.length ? ` — ${parts.join(' · ')}` : '') +
+        (saved && saved.outside ? ' — أنت خارج نطاق موقع العمل' : ''),
+    };
     await load(true);
-    if (saved && saved.outside) {
-      toast(kind === 'in' ? 'تم تسجيل حضورك — بس أنت خارج نطاق موقع العمل' : 'تم تسجيل انصرافك — خارج نطاق موقع العمل');
-    } else {
-      toast(kind === 'in' ? 'تم تسجيل حضورك' : 'تم تسجيل انصرافك');
-    }
+    toast(saved && saved.outside ? 'تم التسجيل، بس أنت خارج نطاق موقع العمل' : (kind === 'in' ? 'تم تسجيل حضورك' : 'تم تسجيل انصرافك'));
   } catch (e) {
     if (e.status === 409) {
-      opError(e.message);
+      // Not a failure: this person already has that mark today, and the server
+      // answers with the time it holds.
+      LAST[id] = { cls: 'warn', text: e.message };
       await load(true).catch(() => {});
     } else {
       opError('لم يتم الحفظ: ' + e.message);
@@ -294,6 +267,8 @@ function staffById() {
 }
 
 function renderTodayAdmin() {
+  const fenceSet = !!(S.settings && S.settings.set);
+  $('fenceNote').hidden = fenceSet;
   const c = S.counts || { present: 0, absent: 0, total: 0 };
   $('aPresent').textContent = c.present;
   $('aAbsent').textContent = c.absent;
@@ -574,6 +549,11 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  $('btnGoFence').addEventListener('click', () => {
+    AVIEW = 'settings';
+    renderAdmin();
+  });
+
   $('btnUseHere').addEventListener('click', async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true;
@@ -612,12 +592,6 @@ document.addEventListener('DOMContentLoaded', () => {
     } finally {
       btn.disabled = false;
     }
-  });
-
-  // Typing a code is intent to use it: tick the box with it, and it stays the
-  // manager's call to untick it.
-  $('sCode').addEventListener('input', (e) => {
-    if (e.target.value.trim()) $('sRequireCode').checked = true;
   });
 
   $('btnClearSettings').addEventListener('click', async () => {

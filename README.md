@@ -121,16 +121,19 @@ except the server and the database instance.
 - One row per employee per day (`UNIQUE (staff_id, day)`). A second «حاضر» the
   same day is refused with the time already stored, in Arabic, and nothing is
   written.
-- Without a manager session the page shows only the names to pick, the times of
-  today's marks and the counts. The coordinates, the monthly rows and the staff
+- Without a manager session the page carries only the names to pick: no times,
+  no counts, no staff list, and nothing about anyone else's day. The person
+  sees his own stamp after the tap (and the time already saved if he taps
+  twice). The day list, the counts, the coordinates, the month and the staff
   list come back only to a signed-in manager, who signs in with his own task
   board account on the same site.
 - The manager screen has today's list (times, accuracy, coordinates, a maps
-  link, and a delete), the staff list with a delete that also removes that
-  employee's rows, the month (days attended, days absent, average arrival;
-  a working day is a day someone attended, so a holiday is not counted as
-  absence for everyone) and the staff list (add, edit, deactivate, plus an
-  optional import of the account names).
+  link, and a delete), the month (days with a clock-in, days with no clock-in,
+  average arrival; the second number counts days the team recorded attendance
+  and this employee did not, so it is not a payroll figure) and the staff list
+  (add, edit, deactivate, delete, plus an optional import of the account
+  names). When no work location is set, the day view says so instead of
+  quietly treating everyone as inside.
 - `manifest.json`, `sw.js` and the two icons make it installable on Android; the
   service worker caches the shell only and never the API.
 

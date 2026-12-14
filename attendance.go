@@ -168,19 +168,15 @@ func (a *app) handleAttState(w http.ResponseWriter, r *http.Request) {
 		times = append(times, t)
 	}
 
+	// The open screen gets names and nothing else: no times, no counts, no
+	// staff list. A colleague's hours are the manager's business.
 	out := map[string]any{
 		"today":     a.today(),
 		"day":       day,
 		"month":     month,
 		"isManager": isManager,
 		"people":    people,
-		"records":   times,
 		"myStaffId": myStaffID,
-		"counts": map[string]int{
-			"present": present,
-			"absent":  active - present,
-			"total":   active,
-		},
 	}
 	if signedIn {
 		out["me"] = publicUser(me, false)
@@ -189,6 +185,12 @@ func (a *app) handleAttState(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if isManager {
+		out["records"] = times
+		out["counts"] = map[string]int{
+			"present": present,
+			"absent":  active - present,
+			"total":   active,
+		}
 		monthRecords, err := a.store.AttendanceMonth(month)
 		if err != nil {
 			fail(w, http.StatusInternalServerError, "حدثت مشكلة في قاعدة البيانات")
