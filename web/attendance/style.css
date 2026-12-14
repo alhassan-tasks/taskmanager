@@ -73,7 +73,7 @@ button{font-family:inherit;cursor:pointer}
 /* ---------- the punch card ---------- */
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
   padding:16px;margin-bottom:14px}
-.punch label{display:block;font-size:13.5px;font-weight:700;color:var(--ink-2);margin-bottom:7px}
+.punch-card label{display:block;font-size:13.5px;font-weight:700;color:var(--ink-2);margin-bottom:7px}
 .big-select{width:100%;font-family:inherit;font-size:19px;font-weight:800;color:var(--ink);
   padding:14px 12px;border-radius:13px;border:1.5px solid var(--line);background:#fbfdfc;appearance:none;
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230f5d55' stroke-width='2.4'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
@@ -88,7 +88,7 @@ button{font-family:inherit;cursor:pointer}
 .mystate{margin-top:10px;font-size:14px;font-weight:700;color:var(--ink-2);min-height:22px}
 .mystate.ok{color:var(--in)}
 .mystate.warn{color:var(--out)}
-.punch-btns{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:6px}
+.punch-card .punch-btns{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:6px}
 .punch{display:flex;align-items:center;justify-content:center;gap:8px;min-height:74px;border:0;border-radius:16px;
   color:#fff;font-size:22px;font-weight:800;letter-spacing:.3px;transition:transform .08s,box-shadow .15s}
 .punch svg{width:26px;height:26px;flex:0 0 26px}

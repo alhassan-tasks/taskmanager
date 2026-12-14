@@ -1,5 +1,5 @@
 /* NILE ATTEND service worker — the app shell only, never the API */
-const CACHE = 'nile-attend-v1';
+const CACHE = 'nile-attend-v2';
 const SHELL = [
   '/attendance/',
   '/attendance/index.html',
