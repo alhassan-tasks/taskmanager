@@ -125,12 +125,14 @@ type Store interface {
 	ListStaff() ([]Staff, error)
 	StaffByID(id string) (Staff, error)
 	CreateStaff(s Staff) (Staff, error)
-	UpdateStaff(id, name, phone string, active bool) (Staff, error)
+	UpdateStaff(id, name, phone string, active bool, code string, requireCode bool) (Staff, error)
+	GetAttSettings() (AttSettings, error)
+	SaveAttSettings(a AttSettings) (AttSettings, error)
 	AttendanceDay(day string) ([]Attendance, error)
 	AttendanceMonth(month string) ([]Attendance, error)
 	// MarkAttendance stores «حاضر» or «انصراف». When that mark is already
 	// there it returns the stored row with errAlready and writes nothing.
-	MarkAttendance(staff Staff, day, kind string, m AttMark) (Attendance, error)
+	MarkAttendance(staff Staff, day, kind string, m AttMark, outside bool, dist float64) (Attendance, error)
 	DeleteAttendance(id string) error
 
 	ListTracking() ([]Tracking, error)

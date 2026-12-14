@@ -36,6 +36,12 @@
   <section class="card punch">
     <label for="who">اختار اسمك</label>
     <select id="who" class="big-select"></select>
+    <div id="codeWrap" hidden>
+      <label for="codeInput">الكود الشخصي</label>
+      <input id="codeInput" class="code-input" type="text" inputmode="numeric" autocomplete="off"
+             maxlength="12" placeholder="••••" aria-describedby="codeHint">
+      <p class="hint" id="codeHint">الكود اللي المدير اداه لك. بيتطلب عشان محدش يسجل بدالك.</p>
+    </div>
     <p id="myState" class="mystate"></p>
     <div class="punch-btns">
       <button id="btnIn" class="punch in" type="button">
@@ -74,6 +80,7 @@
     <button class="subtab is-on" data-view="today" type="button">اليوم</button>
     <button class="subtab" data-view="month" type="button">الشهر</button>
     <button class="subtab" data-view="staff" type="button">الموظفون</button>
+    <button class="subtab" data-view="settings" type="button">موقع العمل</button>
   </nav>
 
   <section id="view-today">
@@ -120,11 +127,36 @@
     </div>
     <div class="table-wrap">
       <table class="tbl">
-        <thead><tr><th>الاسم</th><th>الموبايل</th><th>الحالة</th><th></th></tr></thead>
+        <thead><tr><th>الاسم</th><th>الموبايل</th><th>الكود</th><th>الحالة</th><th></th></tr></thead>
         <tbody id="staffBody"></tbody>
       </table>
     </div>
     <p class="hint">الاستيراد بينسخ أسماء الحسابات اللي في NILE TASK، وما بيكررش الاسم الموجود.</p>
+  </section>
+
+  <section id="view-settings" hidden>
+    <div class="card">
+      <h2 class="card-title">موقع العمل</h2>
+      <p class="hint">كل تسجيل بيتقاس على المكان ده. اللي يسجل من برّه النطاق بيتحفظ عادي ويتعلّم «خارج النطاق»، ما بيترفضش.</p>
+      <div class="field">
+        <label for="wLat">خط العرض (Latitude)</label>
+        <input id="wLat" dir="ltr" inputmode="decimal" placeholder="26.123456">
+      </div>
+      <div class="field">
+        <label for="wLon">خط الطول (Longitude)</label>
+        <input id="wLon" dir="ltr" inputmode="decimal" placeholder="32.123456">
+      </div>
+      <div class="field">
+        <label for="wRadius">النطاق بالمتر</label>
+        <input id="wRadius" dir="ltr" inputmode="numeric" placeholder="150">
+      </div>
+      <div class="toolbar">
+        <button class="btn ghost" id="btnUseHere" type="button">خد موقعي الحالي</button>
+        <button class="btn primary" id="btnSaveSettings" type="button">حفظ موقع العمل</button>
+      </div>
+      <p class="hint" id="settingsState"></p>
+      <p class="hint" id="settingsError" hidden></p>
+    </div>
   </section>
 </main>
 
@@ -170,6 +202,13 @@
         <label for="sPhone">الموبايل <span class="opt">(اختياري)</span></label>
         <input id="sPhone" dir="ltr" inputmode="tel" autocomplete="off" placeholder="01xxxxxxxxx">
       </div>
+      <div class="field">
+        <label for="sCode">الكود الشخصي <span class="opt">(اختياري)</span></label>
+        <input id="sCode" dir="ltr" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="مثال: 4821">
+      </div>
+      <label class="check">
+        <input type="checkbox" id="sRequireCode"> <span>اطلب الكود عند تسجيل الحضور</span>
+      </label>
       <label class="check" id="activeWrap" hidden>
         <input type="checkbox" id="sActive"> <span>على القايمة (يقدر يسجل حضوره)</span>
       </label>

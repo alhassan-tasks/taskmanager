@@ -24,13 +24,14 @@ type fileSession struct {
 }
 
 type fileData struct {
-	Users      []fileUser    `json:"users"`
-	Sessions   []fileSession `json:"sessions"`
-	Tasks      []Task        `json:"tasks"`
-	Tracking   []Tracking    `json:"tracking"`
-	Staff      []Staff       `json:"staff"`
-	Attendance []Attendance  `json:"attendance"`
-	Notes      []Note        `json:"notes"`
+	Users       []fileUser    `json:"users"`
+	Sessions    []fileSession `json:"sessions"`
+	Tasks       []Task        `json:"tasks"`
+	Tracking    []Tracking    `json:"tracking"`
+	Staff       []Staff       `json:"staff"`
+	Attendance  []Attendance  `json:"attendance"`
+	AttSettings AttSettings   `json:"attSettings"`
+	Notes       []Note        `json:"notes"`
 }
 
 type fileStore struct {

@@ -109,6 +109,14 @@ except the server and the database instance.
   browser asks for location permission; the server stores the time it saw and
   the coordinates and accuracy the phone reported. «انصراف» closes the same
   day. The time is always the server's, read in `Africa/Cairo`.
+- Each employee can carry a short personal code, and the manager decides per
+  employee whether it is asked for (`code`, `require_code`). With it on, the
+  mark needs the right code and a wrong one is refused in Arabic; without it,
+  picking the name is enough. The code never leaves the server for anyone but
+  the manager.
+- The manager can set a work location (`att_settings`) and a radius. Every mark
+  is measured against it: a check-in from outside is stored normally and
+  labelled «خارج النطاق» with the distance, never rejected.
 - One row per employee per day (`UNIQUE (staff_id, day)`). A second «حاضر» the
   same day is refused with the time already stored, in Arabic, and nothing is
   written.

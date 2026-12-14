@@ -180,6 +180,11 @@ function renderCheckin() {
   $('cTotal').textContent = c.total;
   $('dayLabel').textContent = fmtDay(S.day);
 
+  const person = people.find((p) => p.id === sel.value) || null;
+  const needsCode = !!(person && person.codeRequired);
+  $('codeWrap').hidden = !needsCode;
+  if (!needsCode) $('codeInput').value = '';
+
   const rec = recordOf(sel.value);
   const st = $('myState');
   if (!people.length) {
@@ -246,6 +251,9 @@ async function mark(kind, btn) {
   if (!S) return;
   const id = $('who').value;
   if (!id) { opError('اختار اسمك الأول'); return; }
+  const person = (S.people || []).find((p) => p.id === id) || null;
+  const code = $('codeInput').value.trim();
+  if (person && person.codeRequired && !code) { opError('اكتب الكود الشخصي بتاعك الأول'); return; }
   if (btn.dataset.busy === '1') return;
   btn.dataset.busy = '1';
   btn.disabled = true;
@@ -254,11 +262,16 @@ async function mark(kind, btn) {
   clearOpError();
   try {
     const coords = await getPosition();
-    await api('POST', `/api/att/${id}/${kind}`, {
-      lat: coords.latitude, lon: coords.longitude, acc: coords.accuracy || 0,
-    });
+    const body = { lat: coords.latitude, lon: coords.longitude, acc: coords.accuracy || 0 };
+    if (person && person.codeRequired) body.code = code;
+    const saved = await api('POST', `/api/att/${id}/${kind}`, body);
+    $('codeInput').value = '';
     await load(true);
-    toast(kind === 'in' ? 'تم تسجيل حضورك' : 'تم تسجيل انصرافك');
+    if (saved && saved.outside) {
+      toast(kind === 'in' ? 'تم تسجيل حضورك — بس أنت خارج نطاق موقع العمل' : 'تم تسجيل انصرافك — خارج نطاق موقع العمل');
+    } else {
+      toast(kind === 'in' ? 'تم تسجيل حضورك' : 'تم تسجيل انصرافك');
+    }
   } catch (e) {
     if (e.status === 409) {
       opError(e.message);
@@ -301,6 +314,9 @@ function renderTodayAdmin() {
     const outT = r && r.out ? cairoTime(r.out.at) : '';
     const mark = r && r.in ? r.in : (r && r.out ? r.out : null);
     const acc = mark && mark.acc ? `±${Math.round(mark.acc)} م` : '';
+    const away = r && r.outside
+      ? `<span class="tag outside">خارج النطاق${r.dist >= 0 ? ' · ' + Math.round(r.dist) + ' م' : ''}</span> `
+      : (r && r.dist >= 0 ? `<span class="muted-cell">${Math.round(r.dist)} م من موقع العمل</span> ` : '');
     const map = mark
       ? `<a class="map" href="https://www.google.com/maps?q=${mark.lat},${mark.lon}" target="_blank" rel="noopener">افتح الموقع</a>
          <span class="coords">${mark.lat.toFixed(5)}, ${mark.lon.toFixed(5)}</span>`
@@ -310,7 +326,7 @@ function renderTodayAdmin() {
       <td class="num">${inT || '<span class="muted-cell">—</span>'}</td>
       <td class="num">${outT || '<span class="muted-cell">—</span>'}</td>
       <td class="num">${acc || '<span class="muted-cell">—</span>'}</td>
-      <td>${map}</td>
+      <td>${away}${map}</td>
       <td>${r ? `<button class="btn link danger" data-del="${esc(r.id)}" type="button">حذف</button>` : ''}</td>
     </tr>`;
   }).join('');
@@ -355,10 +371,26 @@ function renderStaffAdmin() {
     ? staff.map((s) => `<tr>
         <td>${esc(s.name)}</td>
         <td class="num">${s.phone ? esc(s.phone) : '<span class="muted-cell">—</span>'}</td>
+        <td class="num">${s.code ? esc(s.code) + (s.requireCode ? '' : ' <span class="muted-cell">(مش مطلوب)</span>') : '<span class="muted-cell">—</span>'}</td>
         <td>${s.active ? '<span class="on">على القايمة</span>' : '<span class="off">موقوف</span>'}</td>
         <td><button class="btn link" data-edit="${esc(s.id)}" type="button">تعديل</button></td>
       </tr>`).join('')
-    : `<tr><td colspan="4" class="muted-cell">مفيش موظفين لسه. اضغط «+ موظف جديد» أو استورد الأسماء من NILE TASK.</td></tr>`;
+    : `<tr><td colspan="5" class="muted-cell">مفيش موظفين لسه. اضغط «+ موظف جديد» أو استورد الأسماء من NILE TASK.</td></tr>`;
+}
+
+function renderSettings() {
+  const s = S.settings || { set: false };
+  if (s.set) {
+    if (!$('wLat').value) $('wLat').value = s.lat.toFixed(6);
+    if (!$('wLon').value) $('wLon').value = s.lon.toFixed(6);
+    if (!$('wRadius').value) $('wRadius').value = String(Math.round(s.radius || 150));
+    $('settingsState').textContent = `موقع العمل محفوظ · النطاق ${Math.round(s.radius)} متر`;
+    $('settingsState').className = 'hint';
+  } else {
+    $('settingsState').textContent = 'موقع العمل مش متحدد — كل التسجيلات بتتحفظ من غير علامة «خارج النطاق».';
+    $('settingsState').className = 'hint warn';
+    if (!$('wRadius').value) $('wRadius').value = '150';
+  }
 }
 
 function renderAdmin() {
@@ -367,9 +399,11 @@ function renderAdmin() {
   $('view-today').hidden = AVIEW !== 'today';
   $('view-month').hidden = AVIEW !== 'month';
   $('view-staff').hidden = AVIEW !== 'staff';
+  $('view-settings').hidden = AVIEW !== 'settings';
   if (AVIEW === 'today') renderTodayAdmin();
   if (AVIEW === 'month') renderMonthAdmin();
   if (AVIEW === 'staff') renderStaffAdmin();
+  if (AVIEW === 'settings') renderSettings();
 }
 
 function render() {
@@ -385,6 +419,8 @@ function openStaff(s) {
   $('staffTitle').textContent = s ? 'تعديل بيانات الموظف' : 'موظف جديد';
   $('sName').value = s ? s.name : '';
   $('sPhone').value = s ? s.phone || '' : '';
+  $('sCode').value = s ? s.code || '' : '';
+  $('sRequireCode').checked = s ? !!s.requireCode : false;
   $('activeWrap').hidden = !s;
   $('sActive').checked = s ? !!s.active : true;
   $('staffError').hidden = true;
@@ -399,8 +435,15 @@ function closeStaff() {
 async function submitStaff(e) {
   e.preventDefault();
   const err = (m) => { $('staffError').textContent = m; $('staffError').hidden = false; };
-  const body = { name: $('sName').value.trim(), phone: $('sPhone').value.trim() };
+  const body = {
+    name: $('sName').value.trim(),
+    phone: $('sPhone').value.trim(),
+    code: $('sCode').value.trim(),
+    requireCode: $('sRequireCode').checked,
+  };
   if (!body.name) return err('اكتب اسم الموظف');
+  if (body.requireCode && !body.code) return err('لو الكود مطلوب لازم تكتبه');
+  if (!body.code) body.requireCode = false;
   try {
     if (editingStaff) {
       body.active = $('sActive').checked;
@@ -513,6 +556,52 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (er) {
       opError('لم يتم الاستيراد: ' + er.message);
     }
+  });
+
+  $('btnUseHere').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const c = await getPosition();
+      $('wLat').value = c.latitude.toFixed(6);
+      $('wLon').value = c.longitude.toFixed(6);
+      if (!$('wRadius').value) $('wRadius').value = '150';
+      toast('تم قراءة موقعك، اضغط «حفظ موقع العمل»');
+    } catch (er) {
+      opError(er.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  $('btnSaveSettings').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    $('settingsError').hidden = true;
+    const lat = parseFloat($('wLat').value);
+    const lon = parseFloat($('wLon').value);
+    const radius = parseFloat($('wRadius').value) || 150;
+    if (!isFinite(lat) || !isFinite(lon)) {
+      $('settingsError').textContent = 'اكتب خط العرض وخط الطول، أو اضغط «خد موقعي الحالي»';
+      $('settingsError').hidden = false;
+      return;
+    }
+    btn.disabled = true;
+    try {
+      await api('PUT', '/api/att/settings', { lat, lon, radius });
+      await load(true);
+      renderAdmin();
+      toast('تم حفظ موقع العمل');
+    } catch (er) {
+      $('settingsError').textContent = 'لم يتم الحفظ: ' + er.message;
+      $('settingsError').hidden = false;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  // Typing a code is intent to use it: tick the box with it, and it stays the
+  // manager's call to untick it.
+  $('sCode').addEventListener('input', (e) => {
+    if (e.target.value.trim()) $('sRequireCode').checked = true;
   });
 
   $('staffClose').addEventListener('click', closeStaff);

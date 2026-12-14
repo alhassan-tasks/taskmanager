@@ -6,9 +6,12 @@ package main
 // second tap can only answer with the mark that is already there.
 
 import (
+	"crypto/subtle"
 	"database/sql"
 	"errors"
+	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -27,6 +30,20 @@ type Staff struct {
 	Phone     string    `json:"phone"`
 	Active    bool      `json:"active"`
 	CreatedAt time.Time `json:"createdAt"`
+	// A short personal code the employee types with his name, so nobody can
+	// check in as someone else. RequireCode decides whether it is asked for;
+	// an employee without a code is never asked.
+	Code        string `json:"code,omitempty"`
+	RequireCode bool   `json:"requireCode"`
+}
+
+// AttSettings is the work location every mark is measured against. When it is
+// not set, no mark is ever outside.
+type AttSettings struct {
+	Lat    float64 `json:"lat"`
+	Lon    float64 `json:"lon"`
+	Radius float64 `json:"radius"` // metres
+	Set    bool    `json:"set"`
 }
 
 // AttMark is one stamp: the server time it happened and the place the phone
@@ -45,6 +62,22 @@ type Attendance struct {
 	Day     string   `json:"day"`   // YYYY-MM-DD in Cairo
 	In      *AttMark `json:"in"`
 	Out     *AttMark `json:"out"`
+	// Outside is true when a mark of that day fell outside the work location.
+	// It never refuses the mark, it only says so. Dist is the distance of the
+	// check-in from that location in metres, -1 when no location is set.
+	Outside bool    `json:"outside"`
+	Dist    float64 `json:"dist"`
+}
+
+// metersBetween is the distance on the ground between two points.
+func metersBetween(lat1, lon1, lat2, lon2 float64) float64 {
+	const r = 6371000.0
+	rad := math.Pi / 180
+	dLat := (lat2 - lat1) * rad
+	dLon := (lon2 - lon1) * rad
+	a := math.Sin(dLat/2)*math.Sin(dLat/2) +
+		math.Cos(lat1*rad)*math.Cos(lat2*rad)*math.Sin(dLon/2)*math.Sin(dLon/2)
+	return 2 * r * math.Atan2(math.Sqrt(a), math.Sqrt(1-a))
 }
 
 func normName(s string) string {
@@ -64,8 +97,9 @@ func validMonth(m string) bool {
 // attPeople is the public shape of the list: a name to pick and an id to send.
 // No phone, no flags, nothing else leaves the server on the check-in screen.
 type attPeople struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	CodeRequired bool   `json:"codeRequired"`
 }
 
 // attTimes is what anyone may see about a day: who has a mark and at what
@@ -100,11 +134,13 @@ func (a *app) handleAttState(w http.ResponseWriter, r *http.Request) {
 	people := make([]attPeople, 0, len(all))
 	active := 0
 	myStaffID := ""
+	isActive := map[string]bool{}
 	for _, s := range all {
 		if !s.Active {
 			continue
 		}
-		people = append(people, attPeople{ID: s.ID, Name: s.Name})
+		isActive[s.ID] = true
+		people = append(people, attPeople{ID: s.ID, Name: s.Name, CodeRequired: s.RequireCode && s.Code != ""})
 		active++
 		if signedIn && normName(s.Name) == normName(me.Name) {
 			myStaffID = s.ID
@@ -122,7 +158,9 @@ func (a *app) handleAttState(w http.ResponseWriter, r *http.Request) {
 		t := attTimes{StaffID: rec.StaffID}
 		if rec.In != nil {
 			t.InAt = rec.In.At.UTC().Format(time.RFC3339)
-			present++
+			if isActive[rec.StaffID] {
+				present++
+			}
 		}
 		if rec.Out != nil {
 			t.OutAt = rec.Out.At.UTC().Format(time.RFC3339)
@@ -165,9 +203,15 @@ func (a *app) handleAttState(w http.ResponseWriter, r *http.Request) {
 		if all == nil {
 			all = []Staff{}
 		}
+		settings, err := a.store.GetAttSettings()
+		if err != nil {
+			fail(w, http.StatusInternalServerError, "حدثت مشكلة في قاعدة البيانات")
+			return
+		}
 		out["staff"] = all
 		out["dayRecords"] = records
 		out["monthRecords"] = monthRecords
+		out["settings"] = settings
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -189,9 +233,10 @@ func (a *app) handleAttMark(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Lat *float64 `json:"lat"`
-		Lon *float64 `json:"lon"`
-		Acc float64  `json:"acc"`
+		Lat  *float64 `json:"lat"`
+		Lon  *float64 `json:"lon"`
+		Acc  float64  `json:"acc"`
+		Code string   `json:"code"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -221,12 +266,34 @@ func (a *app) handleAttMark(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "الاسم ده موقوف، راجع المدير")
 		return
 	}
+	// A personal code, where the employee has one, is checked before anything is
+	// written. The comparison is constant time so a wrong code tells nothing.
+	if staff.RequireCode && staff.Code != "" {
+		got := strings.TrimSpace(in.Code)
+		if subtle.ConstantTimeCompare([]byte(got), []byte(staff.Code)) != 1 {
+			fail(w, http.StatusForbidden, "الكود غلط، جرّب تاني")
+			return
+		}
+	}
 	a.attRL.fail(key)
 	if attMarkCount.Add(1)%512 == 0 {
 		a.attRL.sweep()
 	}
 
-	rec, err := a.store.MarkAttendance(staff, a.today(), kind, AttMark{At: time.Now(), Lat: lat, Lon: lon, Acc: in.Acc})
+	// The work location, when the manager has set one, only labels the mark: a
+	// check-in from outside it is stored and says خارج النطاق.
+	settings, err := a.store.GetAttSettings()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "حدثت مشكلة في قاعدة البيانات")
+		return
+	}
+	outside, dist := false, -1.0
+	if settings.Set {
+		dist = metersBetween(settings.Lat, settings.Lon, lat, lon)
+		outside = settings.Radius > 0 && dist > settings.Radius
+	}
+
+	rec, err := a.store.MarkAttendance(staff, a.today(), kind, AttMark{At: time.Now(), Lat: lat, Lon: lon, Acc: in.Acc}, outside, dist)
 	if errors.Is(err, errAlready) {
 		msg := "سجلت حضورك النهارده بالفعل"
 		when := ""
@@ -278,8 +345,14 @@ func (a *app) handleAttStaffCreate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	in.Code = strings.TrimSpace(in.Code)
+	if in.RequireCode && in.Code == "" {
+		fail(w, http.StatusBadRequest, "لو الكود مطلوب لازم تكتبه")
+		return
+	}
 	saved, err := a.store.CreateStaff(Staff{
 		ID: newID(), Name: in.Name, Phone: in.Phone, Active: true, CreatedAt: time.Now(),
+		Code: in.Code, RequireCode: in.RequireCode,
 	})
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "تعذّر حفظ الموظف")
@@ -292,17 +365,43 @@ func (a *app) handleAttStaffUpdate(w http.ResponseWriter, r *http.Request) {
 	if _, ok := a.requireManager(w, r); !ok {
 		return
 	}
-	var in Staff
+	// Active is a pointer: a request that does not mention it must not switch
+	// the employee off by accident.
+	var in struct {
+		Name        string `json:"name"`
+		Phone       string `json:"phone"`
+		Code        string `json:"code"`
+		RequireCode bool   `json:"requireCode"`
+		Active      *bool  `json:"active"`
+	}
 	if !decode(w, r, &in) {
 		return
 	}
-	in.Name = strings.TrimSpace(in.Name)
-	in.Phone = strings.TrimSpace(in.Phone)
-	if in.Name == "" {
+	cur, err := a.store.StaffByID(r.PathValue("id"))
+	if errors.Is(err, errNotFound) {
+		fail(w, http.StatusNotFound, "الموظف غير موجود")
+		return
+	}
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "حدثت مشكلة في قاعدة البيانات")
+		return
+	}
+	name := strings.TrimSpace(in.Name)
+	phone := strings.TrimSpace(in.Phone)
+	code := strings.TrimSpace(in.Code)
+	if name == "" {
 		fail(w, http.StatusBadRequest, "اسم الموظف مطلوب")
 		return
 	}
-	saved, err := a.store.UpdateStaff(r.PathValue("id"), in.Name, in.Phone, in.Active)
+	if in.RequireCode && code == "" {
+		fail(w, http.StatusBadRequest, "لو الكود مطلوب لازم تكتبه")
+		return
+	}
+	active := cur.Active
+	if in.Active != nil {
+		active = *in.Active
+	}
+	saved, err := a.store.UpdateStaff(r.PathValue("id"), name, phone, active, code, in.RequireCode)
 	if errors.Is(err, errNotFound) {
 		fail(w, http.StatusNotFound, "الموظف غير موجود")
 		return
@@ -356,6 +455,44 @@ func (a *app) handleAttImport(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]int{"added": added, "skipped": skipped})
 }
 
+// handleAttSettingsSave stores the work location every mark is measured
+// against: the manager can take it from his own phone or type it.
+func (a *app) handleAttSettingsSave(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.requireManager(w, r); !ok {
+		return
+	}
+	var in struct {
+		Lat    *float64 `json:"lat"`
+		Lon    *float64 `json:"lon"`
+		Radius *float64 `json:"radius"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	if in.Lat == nil || in.Lon == nil {
+		fail(w, http.StatusBadRequest, "حدّد موقع العمل الأول")
+		return
+	}
+	lat, lon := *in.Lat, *in.Lon
+	if lat < -90 || lat > 90 || lon < -180 || lon > 180 {
+		fail(w, http.StatusBadRequest, "إحداثيات موقع العمل غير صحيحة")
+		return
+	}
+	radius := 150.0
+	if in.Radius != nil && *in.Radius > 0 {
+		radius = *in.Radius
+	}
+	if radius > 50000 {
+		radius = 50000
+	}
+	saved, err := a.store.SaveAttSettings(AttSettings{Lat: lat, Lon: lon, Radius: radius, Set: true})
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "تعذّر حفظ موقع العمل")
+		return
+	}
+	writeJSON(w, http.StatusOK, saved)
+}
+
 func (a *app) handleAttDelete(w http.ResponseWriter, r *http.Request) {
 	if _, ok := a.requireManager(w, r); !ok {
 		return
@@ -401,13 +538,21 @@ CREATE TABLE IF NOT EXISTS attendance (
   UNIQUE (staff_id, day)
 );
 CREATE INDEX IF NOT EXISTS attendance_day_idx ON attendance(day);
+ALTER TABLE att_staff ADD COLUMN IF NOT EXISTS code TEXT NOT NULL DEFAULT '';
+ALTER TABLE att_staff ADD COLUMN IF NOT EXISTS require_code BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE attendance ADD COLUMN IF NOT EXISTS outside BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE attendance ADD COLUMN IF NOT EXISTS dist DOUBLE PRECISION;
+CREATE TABLE IF NOT EXISTS att_settings (
+  k TEXT PRIMARY KEY,
+  v TEXT NOT NULL
+);
 `
 
-const staffColumns = `id,name,phone,active,created_at`
+const staffColumns = `id,name,phone,active,created_at,code,require_code`
 
 func scanStaff(sc interface{ Scan(...any) error }) (Staff, error) {
 	var s Staff
-	err := sc.Scan(&s.ID, &s.Name, &s.Phone, &s.Active, &s.CreatedAt)
+	err := sc.Scan(&s.ID, &s.Name, &s.Phone, &s.Active, &s.CreatedAt, &s.Code, &s.RequireCode)
 	return s, err
 }
 
@@ -437,14 +582,15 @@ func (s *pgStore) StaffByID(id string) (Staff, error) {
 }
 
 func (s *pgStore) CreateStaff(st Staff) (Staff, error) {
-	row := s.db.QueryRow(`INSERT INTO att_staff (id,name,phone,active,created_at) VALUES ($1,$2,$3,$4,$5)
-		RETURNING `+staffColumns, st.ID, st.Name, st.Phone, st.Active, st.CreatedAt)
+	row := s.db.QueryRow(`INSERT INTO att_staff (id,name,phone,active,created_at,code,require_code)
+		VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING `+staffColumns,
+		st.ID, st.Name, st.Phone, st.Active, st.CreatedAt, st.Code, st.RequireCode)
 	return scanStaff(row)
 }
 
-func (s *pgStore) UpdateStaff(id, name, phone string, active bool) (Staff, error) {
-	row := s.db.QueryRow(`UPDATE att_staff SET name=$2, phone=$3, active=$4, updated_at=now()
-		WHERE id=$1 RETURNING `+staffColumns, id, name, phone, active)
+func (s *pgStore) UpdateStaff(id, name, phone string, active bool, code string, requireCode bool) (Staff, error) {
+	row := s.db.QueryRow(`UPDATE att_staff SET name=$2, phone=$3, active=$4, code=$5, require_code=$6, updated_at=now()
+		WHERE id=$1 RETURNING `+staffColumns, id, name, phone, active, code, requireCode)
 	st, err := scanStaff(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Staff{}, errNotFound
@@ -453,7 +599,7 @@ func (s *pgStore) UpdateStaff(id, name, phone string, active bool) (Staff, error
 }
 
 const attendanceColumns = `id,staff_id,staff,to_char(day,'YYYY-MM-DD'),
-	in_at,in_lat,in_lon,in_acc,out_at,out_lat,out_lon,out_acc`
+	in_at,in_lat,in_lon,in_acc,out_at,out_lat,out_lon,out_acc,outside,COALESCE(dist,-1)`
 
 func scanAttendance(sc interface{ Scan(...any) error }) (Attendance, error) {
 	var (
@@ -463,7 +609,7 @@ func scanAttendance(sc interface{ Scan(...any) error }) (Attendance, error) {
 		outLat, outLon, outAcc sql.NullFloat64
 	)
 	if err := sc.Scan(&a.ID, &a.StaffID, &a.Staff, &a.Day,
-		&inAt, &inLat, &inLon, &inAcc, &outAt, &outLat, &outLon, &outAcc); err != nil {
+		&inAt, &inLat, &inLon, &inAcc, &outAt, &outLat, &outLon, &outAcc, &a.Outside, &a.Dist); err != nil {
 		return Attendance{}, err
 	}
 	if inAt.Valid {
@@ -512,7 +658,7 @@ func (s *pgStore) AttendanceMonth(month string) ([]Attendance, error) {
 	return out, rows.Err()
 }
 
-func (s *pgStore) MarkAttendance(staff Staff, day, kind string, m AttMark) (Attendance, error) {
+func (s *pgStore) MarkAttendance(staff Staff, day, kind string, m AttMark, outside bool, dist float64) (Attendance, error) {
 	// The row for that employee and day exists after this, whoever gets there
 	// first; the conditional UPDATE below is what actually writes the mark, so
 	// two taps at the same moment cannot both land.
@@ -522,13 +668,15 @@ func (s *pgStore) MarkAttendance(staff Staff, day, kind string, m AttMark) (Atte
 	}
 	var q string
 	if kind == "in" {
-		q = `UPDATE attendance SET in_at=$3, in_lat=$4, in_lon=$5, in_acc=$6, staff=$7, updated_at=now()
+		q = `UPDATE attendance SET in_at=$3, in_lat=$4, in_lon=$5, in_acc=$6, staff=$7,
+				outside=$8, dist=$9, updated_at=now()
 			WHERE staff_id=$1 AND day=$2::date AND in_at IS NULL RETURNING ` + attendanceColumns
 	} else {
-		q = `UPDATE attendance SET out_at=$3, out_lat=$4, out_lon=$5, out_acc=$6, staff=$7, updated_at=now()
+		q = `UPDATE attendance SET out_at=$3, out_lat=$4, out_lon=$5, out_acc=$6, staff=$7,
+				outside=(outside OR $8), dist=CASE WHEN in_at IS NULL THEN $9 ELSE dist END, updated_at=now()
 			WHERE staff_id=$1 AND day=$2::date AND out_at IS NULL RETURNING ` + attendanceColumns
 	}
-	rec, err := scanAttendance(s.db.QueryRow(q, staff.ID, day, m.At, m.Lat, m.Lon, m.Acc, staff.Name))
+	rec, err := scanAttendance(s.db.QueryRow(q, staff.ID, day, m.At, m.Lat, m.Lon, m.Acc, staff.Name, outside, dist))
 	if err == nil {
 		return rec, nil
 	}
@@ -555,7 +703,56 @@ func (s *pgStore) DeleteAttendance(id string) error {
 	return nil
 }
 
+func (s *pgStore) GetAttSettings() (AttSettings, error) {
+	rows, err := s.db.Query(`SELECT k,v FROM att_settings WHERE k IN ('work_lat','work_lon','work_radius')`)
+	if err != nil {
+		return AttSettings{}, err
+	}
+	defer rows.Close()
+	var out AttSettings
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			return AttSettings{}, err
+		}
+		f, _ := strconv.ParseFloat(v, 64)
+		switch k {
+		case "work_lat":
+			out.Lat, out.Set = f, true
+		case "work_lon":
+			out.Lon = f
+		case "work_radius":
+			out.Radius = f
+		}
+	}
+	return out, rows.Err()
+}
+
+func (s *pgStore) SaveAttSettings(a AttSettings) (AttSettings, error) {
+	pairs := map[string]float64{"work_lat": a.Lat, "work_lon": a.Lon, "work_radius": a.Radius}
+	for k, v := range pairs {
+		if _, err := s.db.Exec(`INSERT INTO att_settings (k,v) VALUES ($1,$2)
+			ON CONFLICT (k) DO UPDATE SET v=EXCLUDED.v`, k, strconv.FormatFloat(v, 'f', -1, 64)); err != nil {
+			return AttSettings{}, err
+		}
+	}
+	return a, nil
+}
+
 /* ------------------------------ file store ------------------------------ */
+
+func (s *fileStore) GetAttSettings() (AttSettings, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.data.AttSettings, nil
+}
+
+func (s *fileStore) SaveAttSettings(a AttSettings) (AttSettings, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.data.AttSettings = a
+	return a, s.saveLocked()
+}
 
 func (s *fileStore) ListStaff() ([]Staff, error) {
 	s.mu.Lock()
@@ -583,13 +780,15 @@ func (s *fileStore) CreateStaff(st Staff) (Staff, error) {
 	return st, s.saveLocked()
 }
 
-func (s *fileStore) UpdateStaff(id, name, phone string, active bool) (Staff, error) {
+func (s *fileStore) UpdateStaff(id, name, phone string, active bool, code string, requireCode bool) (Staff, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range s.data.Staff {
 		if s.data.Staff[i].ID == id {
-			s.data.Staff[i].Name, s.data.Staff[i].Phone, s.data.Staff[i].Active = name, phone, active
-			return s.data.Staff[i], s.saveLocked()
+			st := &s.data.Staff[i]
+			st.Name, st.Phone, st.Active = name, phone, active
+			st.Code, st.RequireCode = code, requireCode
+			return *st, s.saveLocked()
 		}
 	}
 	return Staff{}, errNotFound
@@ -619,7 +818,7 @@ func (s *fileStore) AttendanceMonth(month string) ([]Attendance, error) {
 	return out, nil
 }
 
-func (s *fileStore) MarkAttendance(staff Staff, day, kind string, m AttMark) (Attendance, error) {
+func (s *fileStore) MarkAttendance(staff Staff, day, kind string, m AttMark, outside bool, dist float64) (Attendance, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range s.data.Attendance {
@@ -641,9 +840,13 @@ func (s *fileStore) MarkAttendance(staff Staff, day, kind string, m AttMark) (At
 			r.Out = &mark
 		}
 		r.Staff = staff.Name
+		r.Outside = r.Outside || outside
+		if kind == "in" || r.In == nil {
+			r.Dist = dist
+		}
 		return *r, s.saveLocked()
 	}
-	rec := Attendance{ID: newID(), StaffID: staff.ID, Staff: staff.Name, Day: day}
+	rec := Attendance{ID: newID(), StaffID: staff.ID, Staff: staff.Name, Day: day, Outside: outside, Dist: dist}
 	mark := m
 	if kind == "in" {
 		rec.In = &mark
