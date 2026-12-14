@@ -125,7 +125,8 @@ except the server and the database instance.
   list come back only to a signed-in manager, who signs in with his own task
   board account on the same site.
 - The manager screen has today's list (times, accuracy, coordinates, a maps
-  link, and a delete), the month (days attended, days absent, average arrival;
+  link, and a delete), the staff list with a delete that also removes that
+  employee's rows, the month (days attended, days absent, average arrival;
   a working day is a day someone attended, so a holiday is not counted as
   absence for everyone) and the staff list (add, edit, deactivate, plus an
   optional import of the account names).

@@ -126,6 +126,7 @@ type Store interface {
 	StaffByID(id string) (Staff, error)
 	CreateStaff(s Staff) (Staff, error)
 	UpdateStaff(id, name, phone string, active bool, code string, requireCode bool) (Staff, error)
+	DeleteStaff(id string) error
 	GetAttSettings() (AttSettings, error)
 	SaveAttSettings(a AttSettings) (AttSettings, error)
 	AttendanceDay(day string) ([]Attendance, error)

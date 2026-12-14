@@ -416,6 +416,24 @@ func (a *app) handleAttStaffUpdate(w http.ResponseWriter, r *http.Request) {
 // handleAttImport is the optional bridge to the task board: it copies the
 // account names into the attendance list and skips the ones already there. It
 // never runs on its own.
+// handleAttStaffDelete removes an employee together with his attendance rows:
+// a name added by mistake should not stay on the list for ever.
+func (a *app) handleAttStaffDelete(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.requireManager(w, r); !ok {
+		return
+	}
+	err := a.store.DeleteStaff(r.PathValue("id"))
+	if errors.Is(err, errNotFound) {
+		fail(w, http.StatusNotFound, "الموظف غير موجود")
+		return
+	}
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "تعذّر الحذف")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
+}
+
 func (a *app) handleAttImport(w http.ResponseWriter, r *http.Request) {
 	if _, ok := a.requireManager(w, r); !ok {
 		return
@@ -703,6 +721,20 @@ func (s *pgStore) DeleteAttendance(id string) error {
 	return nil
 }
 
+func (s *pgStore) DeleteStaff(id string) error {
+	if _, err := s.db.Exec(`DELETE FROM attendance WHERE staff_id=$1`, id); err != nil {
+		return err
+	}
+	res, err := s.db.Exec(`DELETE FROM att_staff WHERE id=$1`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return errNotFound
+	}
+	return nil
+}
+
 func (s *pgStore) GetAttSettings() (AttSettings, error) {
 	rows, err := s.db.Query(`SELECT k,v FROM att_settings WHERE k IN ('work_lat','work_lon','work_radius')`)
 	if err != nil {
@@ -740,6 +772,32 @@ func (s *pgStore) SaveAttSettings(a AttSettings) (AttSettings, error) {
 }
 
 /* ------------------------------ file store ------------------------------ */
+
+func (s *fileStore) DeleteStaff(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	found := false
+	staff := s.data.Staff[:0]
+	for _, st := range s.data.Staff {
+		if st.ID == id {
+			found = true
+			continue
+		}
+		staff = append(staff, st)
+	}
+	if !found {
+		return errNotFound
+	}
+	s.data.Staff = staff
+	rows := s.data.Attendance[:0]
+	for _, rec := range s.data.Attendance {
+		if rec.StaffID != id {
+			rows = append(rows, rec)
+		}
+	}
+	s.data.Attendance = rows
+	return s.saveLocked()
+}
 
 func (s *fileStore) GetAttSettings() (AttSettings, error) {
 	s.mu.Lock()

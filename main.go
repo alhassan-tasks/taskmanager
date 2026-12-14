@@ -934,6 +934,7 @@ func main() {
 	mux.HandleFunc("GET /api/att/state", a.handleAttState)
 	mux.HandleFunc("POST /api/att/staff", a.handleAttStaffCreate)
 	mux.HandleFunc("PUT /api/att/staff/{id}", a.handleAttStaffUpdate)
+	mux.HandleFunc("DELETE /api/att/staff/{id}", a.handleAttStaffDelete)
 	mux.HandleFunc("POST /api/att/import", a.handleAttImport)
 	mux.HandleFunc("PUT /api/att/settings", a.handleAttSettingsSave)
 	mux.HandleFunc("POST /api/att/{id}/{kind}", a.handleAttMark)

@@ -373,7 +373,8 @@ function renderStaffAdmin() {
         <td class="num">${s.phone ? esc(s.phone) : '<span class="muted-cell">—</span>'}</td>
         <td class="num">${s.code ? esc(s.code) + (s.requireCode ? '' : ' <span class="muted-cell">(مش مطلوب)</span>') : '<span class="muted-cell">—</span>'}</td>
         <td>${s.active ? '<span class="on">على القايمة</span>' : '<span class="off">موقوف</span>'}</td>
-        <td><button class="btn link" data-edit="${esc(s.id)}" type="button">تعديل</button></td>
+        <td><button class="btn link" data-edit="${esc(s.id)}" type="button">تعديل</button>
+            <button class="btn link danger" data-staffdel="${esc(s.id)}" type="button">حذف</button></td>
       </tr>`).join('')
     : `<tr><td colspan="5" class="muted-cell">مفيش موظفين لسه. اضغط «+ موظف جديد» أو استورد الأسماء من NILE TASK.</td></tr>`;
 }
@@ -540,11 +541,26 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   $('btnAddStaff').addEventListener('click', () => openStaff(null));
-  $('staffBody').addEventListener('click', (e) => {
-    const b = e.target.closest('button[data-edit]');
-    if (!b) return;
-    const s = staffById()[b.dataset.edit];
-    if (s) openStaff(s);
+  $('staffBody').addEventListener('click', async (e) => {
+    const ed = e.target.closest('button[data-edit]');
+    if (ed) {
+      const s = staffById()[ed.dataset.edit];
+      if (s) openStaff(s);
+      return;
+    }
+    const del = e.target.closest('button[data-staffdel]');
+    if (!del) return;
+    const s = staffById()[del.dataset.staffdel];
+    if (!s) return;
+    if (!confirm(`حذف «${s.name}» وكل تسجيلات حضوره؟ مش هينفع نرجّعها.`)) return;
+    try {
+      await api('DELETE', `/api/att/staff/${s.id}`);
+      await load(true);
+      renderAdmin();
+      toast('تم حذف الموظف');
+    } catch (er) {
+      opError('لم يتم الحذف: ' + er.message);
+    }
   });
   $('btnImport').addEventListener('click', async () => {
     if (!confirm('هستورد أسماء الحسابات اللي في NILE TASK؟ الاسم الموجود مش هيتكرر.')) return;
