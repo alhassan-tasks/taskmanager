@@ -1030,7 +1030,17 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	mux.Handle("/", http.FileServer(http.FS(sub)))
+	// The page must never run yesterday's code after a deploy: the shell and its
+	// script are revalidated every load, so a new build shows up on his phone and
+	// his PC without a manual cache clear.
+	static := http.FileServer(http.FS(sub))
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+		if p == "/" || strings.HasSuffix(p, ".html") || strings.HasSuffix(p, ".js") || strings.HasSuffix(p, ".css") {
+			w.Header().Set("Cache-Control", "no-cache, must-revalidate")
+		}
+		static.ServeHTTP(w, r)
+	})
 	mux.HandleFunc("GET /downloader/api/probe", a.handleProbe)
 
 	mux.HandleFunc("GET /api/me", a.handleMe)
