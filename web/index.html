@@ -88,6 +88,7 @@
             <div class="menu-head" id="menuHead"></div>
             <button class="menu-item" id="btnReport" role="menuitem">التقرير الشهري</button>
             <button class="menu-item" id="btnUsers" role="menuitem" hidden>الموظفون والحسابات</button>
+            <button class="menu-item" id="btnHelper" role="menuitem" hidden>برنامج المكتب</button>
             <button class="menu-item" id="btnPassword" role="menuitem">تغيير كلمة المرور</button>
             <button class="menu-item danger" id="btnLogout" role="menuitem">تسجيل الخروج</button>
           </div>
@@ -408,6 +409,29 @@
           <button type="submit" class="btn primary" id="noteSave">إضافة الملاحظة</button>
         </div>
       </form>
+    </div>
+  </div>
+</div>
+
+<!-- ============ the office program ============ -->
+<div class="overlay" id="helperOverlay" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="helperTitle">
+    <div class="modal-head">
+      <h2 id="helperTitle">برنامج المكتب (الاستعلام من البوابة)</h2>
+      <button class="x" id="helperClose" aria-label="إغلاق">×</button>
+    </div>
+    <div class="modal-body">
+      <p class="hint">بوابة المحليات بترد على الأجهزة اللي جوه مصر بس، فالسيرفر مش قادر يستعلم. نزّل البرنامج الصغير على كمبيوتر المكتب، والصق التوكن مرة واحدة، وسيبه شغال: هو اللي بياخد الطلبات ويرجع النتيجة على البطاقة لوحدها.</p>
+      <div class="field">
+        <label for="helperToken">التوكن</label>
+        <input id="helperToken" dir="ltr" readonly placeholder="لسه مفيش توكن — اضغط توليد">
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn ghost" id="helperClose2">إغلاق</button>
+        <button type="button" class="btn" id="helperGen">توليد توكن جديد</button>
+        <button type="button" class="btn primary" id="helperCopy">نسخ</button>
+      </div>
+      <p class="form-error" id="helperError" hidden></p>
     </div>
   </div>
 </div>

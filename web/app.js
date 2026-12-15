@@ -523,6 +523,7 @@ async function loadState(force) {
   S.users = data.users || [];
   S.tasks = data.tasks || [];
   S.inquiries = data.inquiries || [];
+  S.jobs = data.jobs || {};
   S.day = data.day;
   S.today = data.today;
   S.isManager = !!data.isManager;
@@ -611,6 +612,7 @@ function render() {
   $('menuHead').innerHTML = `<b>${esc(S.me.name)}</b>${esc(S.me.email || '')} · ${S.isManager ? 'مدير' : 'موظف'}`;
   $('btnNew').hidden = !S.isManager;
   $('btnUsers').hidden = !S.isManager;
+  $('btnHelper').hidden = !S.isManager;
 
   renderDayBar();
 
@@ -834,6 +836,13 @@ function inqBlock(t) {
         <p class="inq-text" dir="auto">${esc(q.text)}</p>
       </div>`).join('')
     : `<p class="inq-empty">لسه مفيش نتيجة استعلام مسجلة على النموذج ده.</p>`;
+  const job = (S.jobs || {})[t.id];
+  let jobLine = '';
+  if (job && (job.status === 'pending' || job.status === 'running')) {
+    jobLine = `<p class="job-wait">في انتظار برنامج المكتب… هيروح للبوابة من جهاز المكتب والنتيجة هتنزل هنا لوحدها.</p>`;
+  } else if (job && job.status === 'failed' && job.error) {
+    jobLine = `<p class="job-err">آخر محاولة: ${esc(job.error)}</p>`;
+  }
   return `<div class="inquiry">
     <div class="inq-head">
       <span class="num-lbl">نتيجة الاستعلام</span>
@@ -842,6 +851,7 @@ function inqBlock(t) {
         <button type="button" class="btn inq-add" data-act="inq-add" data-id="${esc(t.id)}">+ نتيجة استعلام</button>
       </span>
     </div>
+    ${jobLine}
     ${editor}
     <div class="inq-list">${list}</div>
   </div>`;
@@ -1153,6 +1163,19 @@ function openUsers() {
   $('usersOverlay').hidden = false;
 }
 function closeUsers() { $('usersOverlay').hidden = true; }
+
+async function openHelper() {
+  if (!S.isManager) return;
+  $('helperOverlay').hidden = false;
+  $('helperError').hidden = true;
+  try {
+    const r = await api('GET', '/api/helper/token');
+    $('helperToken').value = r.token || '';
+  } catch (err) {
+    $('helperError').textContent = err.message || 'تعذّر قراءة التوكن';
+    $('helperError').hidden = false;
+  }
+}
 
 function renderUsers() {
   const box = $('usersList');
@@ -1526,15 +1549,15 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
     if (act === 'portal') {
-      // one tap: the server asks the portal with this record's own numbers and
-      // writes the answer into the history; a refusal writes nothing
+      // the portal answers only from inside Egypt, so this hands the inquiry to
+      // the small program on his office PC and the answer lands on the card
       await withBusy(b, async () => {
         try {
-          await api('POST', `/api/tasks/${id}/portal-inquiry`, {});
+          const r = await api('POST', `/api/tasks/${id}/job`, {});
           await loadState(true);
-          toast('تم جلب نتيجة الاستعلام من البوابة');
+          toast(r && r.already ? 'الطلب مستني برنامج المكتب بالفعل' : 'اتبعث لبرنامج المكتب، والنتيجة هتنزل هنا لوحدها');
         } catch (err) {
-          toast(err.message || 'الاستعلام لم يتم، ومفيش حاجة اتسجلت');
+          toast(err.message || 'تعذّر إرسال الطلب لبرنامج المكتب');
         }
       });
       return;
@@ -1711,6 +1734,22 @@ document.addEventListener('DOMContentLoaded', () => {
   document.addEventListener('click', () => { $('userMenu').hidden = true; });
 
   $('btnUsers').addEventListener('click', openUsers);
+  $('btnHelper').addEventListener('click', openHelper);
+  $('helperClose').addEventListener('click', () => { $('helperOverlay').hidden = true; });
+  $('helperClose2').addEventListener('click', () => { $('helperOverlay').hidden = true; });
+  $('helperGen').addEventListener('click', async () => {
+    try {
+      const r = await api('POST', '/api/helper/token', {});
+      $('helperToken').value = r.token || '';
+      toast('اتولد توكن جديد — الصقه في برنامج المكتب');
+    } catch (err) { toast(err.message || 'تعذّر توليد التوكن'); }
+  });
+  $('helperCopy').addEventListener('click', async () => {
+    const v = $('helperToken').value.trim();
+    if (!v) { toast('مفيش توكن بعد'); return; }
+    try { await navigator.clipboard.writeText(v); toast('تم نسخ التوكن'); }
+    catch { $('helperToken').select(); toast('اضغط Ctrl+C للنسخ'); }
+  });
   $('usersClose').addEventListener('click', closeUsers);
   $('usersOverlay').addEventListener('click', (e) => { if (e.target === $('usersOverlay')) closeUsers(); });
   $('usersList').addEventListener('click', (e) => {
