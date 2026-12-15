@@ -3,7 +3,9 @@
 const MONTHS = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
 const WEEKDAYS = ['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'];
 
-let S = { me: null, users: [], tasks: [], day: '', today: '', isManager: false };
+let S = { me: null, users: [], tasks: [], inquiries: [], day: '', today: '', isManager: false };
+// the inquiry entry being typed on a card: {taskId, id} — id null means a new entry
+let INQ_EDIT = null;
 let F = { q: '', emp: '', status: '' };
 let editingTaskId = null;
 let taskOpId = '';
@@ -202,6 +204,11 @@ const BOARDS = {
   },
 };
 
+// a نماذج 8 entry is a record, not a task: it is dated the day it was entered
+// and carries no dates, no percentage and no details
+const isRecord = () => BOARD === 'nile_forms80';
+const inqFor = (taskId) => S.inquiries.filter((q) => q.taskId === taskId);
+
 // the three numbers a نماذج 8 file carries, and the words used when copying
 const NUM_FIELDS = [
   ['nationalId', 'الرقم القومي'],
@@ -397,8 +404,15 @@ function applyBoardLabels() {
     x.classList.toggle('is-on', on);
   });
   $('btnNileBack').hidden = !NILE_BOARDS.includes(BOARD);
-  // the three number fields belong to نماذج 8 alone
-  $('form80').hidden = BOARD !== 'nile_forms80';
+  // the three number fields belong to نماذج 8 alone, and that board drops the
+  // dates, the percentage and the details it never uses
+  const rec = isRecord();
+  $('form80').hidden = !rec;
+  $('formDates').hidden = rec;
+  $('formProgress').hidden = rec;
+  $('formDetails').hidden = rec;
+  $('chips').style.display = rec ? 'none' : '';
+  if (rec && ['active', 'late', 'done'].includes(F.status)) F.status = '';
 }
 
 async function switchBoard(board) {
@@ -498,6 +512,7 @@ async function loadState(force) {
   S.me = data.me;
   S.users = data.users || [];
   S.tasks = data.tasks || [];
+  S.inquiries = data.inquiries || [];
   S.day = data.day;
   S.today = data.today;
   S.isManager = !!data.isManager;
@@ -549,13 +564,25 @@ function visibleTasks() {
       // «قيد التنفيذ» covers the running tasks and the ones that have not started yet
       const st = statusOf(t);
       if (st !== 'active' && st !== 'soon') return false;
+    } else if (F.status === 'inq') {
+      if (!inqFor(t.id).length) return false;
+    } else if (F.status === 'noinq') {
+      if (inqFor(t.id).length) return false;
+    } else if (F.status === 'notes') {
+      if (!t.notesCount) return false;
     } else if (F.status && statusOf(t) !== F.status) return false;
     if (q) {
-      const hay = `${t.title} ${t.assignee} ${t.details}`.toLowerCase();
+      const inq = inqFor(t.id).map((x) => x.text).join(' ');
+      const hay = `${t.title} ${t.assignee} ${t.details} ${t.nationalId} ${t.txNo} ${t.phone} ${inq}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
   });
+  if (isRecord()) {
+    // newest record first, which is the one he just typed
+    list.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    return list;
+  }
   const rank = { late: 0, active: 1, soon: 2, done: 3 };
   list.sort((a, b) => {
     const ra = rank[statusOf(a)], rb = rank[statusOf(b)];
@@ -587,11 +614,23 @@ function render() {
     const on = F.status === stat;
     return `<button type="button" class="stat ${cls}${on ? ' is-on' : ''}" data-stat="${stat}" aria-pressed="${on}"><b>${num}</b><span>${label}</span></button>`;
   };
-  $('stats').innerHTML =
-    box('', S.tasks.length, B().todayTile, '') +
-    box('s-active', c.active + c.soon, 'قيد التنفيذ', 'active') +
-    box('s-late', c.late, 'متأخرة', 'late') +
-    box('s-done', c.done, 'مكتملة', 'done');
+  if (isRecord()) {
+    // a record has no due date and no percentage, so its tiles count what a
+    // record actually carries: the entries themselves and their inquiry results
+    const withInq = S.tasks.filter((t) => inqFor(t.id).length > 0).length;
+    const withNotes = S.tasks.filter((t) => t.notesCount).length;
+    $('stats').innerHTML =
+      box('', S.tasks.length, B().todayTile, '') +
+      box('s-done', withInq, 'فيها نتيجة استعلام', 'inq') +
+      box('s-late', S.tasks.length - withInq, 'من غير نتيجة استعلام', 'noinq') +
+      box('s-active', withNotes, 'عليها ملاحظات', 'notes');
+  } else {
+    $('stats').innerHTML =
+      box('', S.tasks.length, B().todayTile, '') +
+      box('s-active', c.active + c.soon, 'قيد التنفيذ', 'active') +
+      box('s-late', c.late, 'متأخرة', 'late') +
+      box('s-done', c.done, 'مكتملة', 'done');
+  }
   syncFilters();
 
   const sel = $('empFilter');
@@ -613,6 +652,11 @@ function syncFilters() {
 }
 
 function renderList() {
+  // a refresh must not wipe what he is typing into an inquiry box
+  if (INQ_EDIT) {
+    const ta = document.querySelector('.inq-input');
+    if (ta) INQ_EDIT.text = ta.value;
+  }
   const list = visibleTasks();
   const box = $('list');
   $('listCount').textContent = S.tasks.length
@@ -642,18 +686,21 @@ function renderList() {
       : `<p class="detail-line empty">لا توجد تفاصيل مكتوبة</p>`;
     const prog = Math.max(0, Math.min(100, t.progress || 0));
 
+    const rec = isRecord();
+
     let tags = '';
-    if (carriedDays > 0) {
+    if (rec) tags = ''; else if (carriedDays > 0) {
       tags += `<span class="carry-tag">مُرحَّلة من ${fmtShort(t.day)} · ${carriedDays} ${dayWord(carriedDays)}</span>`;
     }
-    if (movedOn) {
+    if (!rec && movedOn) {
       tags += `<span class="carry-tag next">انتقلت إلى اليوم التالي</span>`;
     }
 
     let actions = canDone
       ? `<button class="btn ghost sm" data-act="notes" data-id="${t.id}">ملاحظات${t.notesCount ? ` (${t.notesCount})` : ''}</button>`
       : '';
-    if (canDone && !movedOn) {
+    // a record carries no percentage, so its card offers no percentage buttons
+    if (!rec && canDone && !movedOn) {
       if (prog >= 100) {
         actions += `<button class="btn undo sm" data-act="step" data-id="${t.id}" data-to="90" title="الرجوع خطوة إلى 90%">−10%</button>`;
       } else {
@@ -663,7 +710,7 @@ function renderList() {
       }
     }
     if (S.isManager) {
-      if (!t.done && !movedOn) {
+      if (!rec && !t.done && !movedOn) {
         actions += `<button class="btn ghost sm" data-act="plusday" data-id="${t.id}" title="تأجيل الموعد النهائي يومًا واحدًا">+ يوم</button>`;
       }
       actions += `<button class="btn link sm" data-act="edit" data-id="${t.id}">تعديل</button>`;
@@ -683,12 +730,7 @@ function renderList() {
           </div>`;
         }).join('')}</div>`
       : '';
-    const inquiry = BOARD === 'nile_forms80'
-      ? `<div class="inquiry">
-          <span class="num-lbl">نتيجة الاستعلام</span>
-          <p class="inquiry-text${String(t.inquiry || '').trim() ? '' : ' none'}" dir="auto">${String(t.inquiry || '').trim() ? esc(t.inquiry) : 'لسه مكتوبة'}</p>
-        </div>`
-      : '';
+    const inquiry = rec ? inqBlock(t) : '';
 
     // every تصالح file carries its three papers at the foot of the card
     const papers = BOARD === 'cases'
@@ -705,32 +747,108 @@ function renderList() {
           </${tag}>`;
         }).join('')}</div>`
       : '';
-    return `<article class="card st-${st}">
+    return `<article class="card ${rec ? 'st-record' : 'st-' + st}">
       <div class="card-body">
         <div class="card-main">
           <div class="card-head">
             <h3>${esc(t.title)}</h3>
-            <span class="badge">${statusText(t)}</span>
+            ${rec ? '' : `<span class="badge">${statusText(t)}</span>`}
             ${tags}
           </div>
-          ${details}
+          ${rec ? '' : details}
           ${nums}
           ${inquiry}
-          <p class="hintline">${esc(hintText(t))}</p>
-          <div class="prog" title="نسبة الإنجاز ${prog}%">
+          ${rec ? '' : `<p class="hintline">${esc(hintText(t))}</p>`}
+          ${rec ? '' : `<div class="prog" title="نسبة الإنجاز ${prog}%">
             <span class="prog-track"><i style="width:${prog}%"></i></span>
             <b class="prog-num">${prog}%</b>
-          </div>
+          </div>`}
         </div>
         <div class="emp-box role-${role}">
           <div class="emp-top"><i class="emp-ava" aria-hidden="true">${esc((t.assignee || '؟').trim().charAt(0))}</i><b class="emp-name">${esc(t.assignee)}</b></div>
-          <div class="emp-dates">${rangeText(t)}</div>
+          <div class="emp-dates">${rec ? 'سُجّل في ' + fmtDate(t.day) : rangeText(t)}</div>
         </div>
       </div>
       ${actions ? `<div class="card-actions">${actions}</div>` : ''}
       ${papers}
     </article>`;
   }).join('');
+}
+
+
+/* نتيجة الاستعلام on a record: every inquiry he runs is an entry with the day
+   it was recorded, newest first, and the earlier ones stay. */
+function inqBlock(t) {
+  const items = inqFor(t.id).slice().sort((a, b) => {
+    const d = String(b.day || '').localeCompare(String(a.day || ''));
+    return d !== 0 ? d : String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+  });
+  const editing = INQ_EDIT && INQ_EDIT.taskId === t.id ? INQ_EDIT : null;
+  const editor = editing
+    ? `<div class="inq-form" data-inqform="${esc(t.id)}">
+        <textarea class="inq-input" rows="3" dir="auto" placeholder="الصق أو اكتب نتيجة الاستعلام…">${esc(editing.text || '')}</textarea>
+        <p class="inq-err" hidden></p>
+        <div class="inq-form-actions">
+          <button type="button" class="btn primary sm" data-act="inq-save" data-id="${esc(t.id)}" data-inq="${esc(editing.id || '')}">${editing.id ? 'حفظ التعديل' : 'حفظ'}</button>
+          <button type="button" class="btn ghost sm" data-act="inq-cancel" data-id="${esc(t.id)}">إلغاء</button>
+        </div>
+      </div>`
+    : '';
+  const list = items.length
+    ? items.map((q) => `<div class="inq-item">
+        <div class="inq-meta">
+          <span class="inq-date">${fmtDate(q.day)}</span>
+          <span class="inq-acts">
+            <button type="button" class="btn link sm" data-act="inq-edit" data-id="${esc(t.id)}" data-inq="${esc(q.id)}">تعديل</button>
+            <button type="button" class="btn link danger sm" data-act="inq-del" data-id="${esc(t.id)}" data-inq="${esc(q.id)}">حذف</button>
+          </span>
+        </div>
+        <p class="inq-text" dir="auto">${esc(q.text)}</p>
+      </div>`).join('')
+    : `<p class="inq-empty">لسه مفيش نتيجة استعلام مسجلة على النموذج ده.</p>`;
+  return `<div class="inquiry">
+    <div class="inq-head">
+      <span class="num-lbl">نتيجة الاستعلام</span>
+      <button type="button" class="btn inq-add" data-act="inq-add" data-id="${esc(t.id)}">+ نتيجة استعلام</button>
+    </div>
+    ${editor}
+    <div class="inq-list">${list}</div>
+  </div>`;
+}
+
+function focusInq() {
+  setTimeout(() => {
+    const ta = document.querySelector('.inq-input');
+    if (!ta) return;
+    ta.scrollIntoView({ block: 'center' });
+    ta.focus();
+  }, 40);
+}
+
+/* Saving an entry keeps what he typed on screen when it fails, so nothing he
+   pasted is lost. */
+async function saveInquiry(taskId, inqId, btn) {
+  const panel = document.querySelector(`[data-inqform="${taskId}"]`);
+  const ta = panel ? panel.querySelector('.inq-input') : null;
+  const err = panel ? panel.querySelector('.inq-err') : null;
+  const text = ta ? ta.value.trim() : '';
+  if (!text) {
+    if (err) { err.textContent = 'اكتب نتيجة الاستعلام الأول'; err.hidden = false; }
+    if (ta) ta.focus();
+    return;
+  }
+  await withBusy(btn, async () => {
+    try {
+      if (inqId) await api('PUT', `/api/inquiries/${inqId}`, { text });
+      else await api('POST', `/api/tasks/${taskId}/inquiries`, { text, opId: newOpId() });
+      INQ_EDIT = null;
+      await loadState(true);
+      toast(inqId ? 'تم حفظ التعديل' : 'تم حفظ نتيجة الاستعلام');
+    } catch (e) {
+      if (err) { err.textContent = 'لم يتم الحفظ: ' + e.message; err.hidden = false; }
+      toast('لم يتم الحفظ، والنص اللي كتبته لسه موجود');
+    }
+  });
 }
 
 /* ------------------------------ task form ------------------------------ */
@@ -801,7 +919,6 @@ function openTask(task) {
   $('fEnd').value = task ? task.end : addDays(S.day, 7);
   $('fDetails').value = task ? task.details : '';
   NUM_FIELDS.forEach(([key]) => { $(numInputId(key)).value = task ? (task[key] || '') : ''; });
-  $('fInquiry').value = task ? (task.inquiry || '') : '';
   $('fProgress').innerHTML = Array.from({ length: 11 }, (_, i) => i * 10)
     .map((p) => `<option value="${p}">${p}%${p === 100 ? ' — مكتملة' : ''}</option>`).join('');
   $('fProgress').value = String(task ? (task.progress || 0) : 0);
@@ -824,34 +941,38 @@ async function submitTask(e) {
   if (saveBusy) return;
   const wasEdit = !!editingTaskId;
   const progressVal = Number($('fProgress').value || 0);
+  const rec = isRecord();
   const body = {
     assigneeId: $('fAssignee').value,
     title: $('fTitle').value.trim(),
-    start: $('fStart').value,
-    end: $('fEnd').value,
-    details: $('fDetails').value.trim(),
     day: S.day,
     board: BOARD,
     // the same id on every retry of this attempt: the server answers with the
     // row it already wrote instead of adding a second one
     opId: taskOpId,
   };
-  if (BOARD === 'nile_forms80') {
+  if (rec) {
+    // a record is dated the day he enters it: no dates, no details, no percentage
     NUM_FIELDS.forEach(([key]) => { body[key] = $(numInputId(key)).value.trim(); });
-    body.inquiry = $('fInquiry').value.trim();
+  } else {
+    body.start = $('fStart').value;
+    body.end = $('fEnd').value;
+    body.details = $('fDetails').value.trim();
   }
   if (wasEdit) {
     // an edit only sends the percentage when he actually changed it, so saving
     // a title cannot undo a percentage someone else moved meanwhile
     if (formBase) body.rev = formBase.rev;
-    if (!formBase || progressVal !== formBase.progress) body.progress = progressVal;
-  } else {
+    if (!rec && (!formBase || progressVal !== formBase.progress)) body.progress = progressVal;
+  } else if (!rec) {
     body.progress = progressVal;
   }
   if (!body.assigneeId) return taskError('اختر الموظف المسؤول');
   if (!body.title) return taskError(B().titleRequired);
-  if (!body.start || !body.end) return taskError('حدّد تاريخ البداية وتاريخ النهاية');
-  if (body.end < body.start) return taskError('يجب أن يكون تاريخ النهاية بعد تاريخ البداية');
+  if (!rec) {
+    if (!body.start || !body.end) return taskError('حدّد تاريخ البداية وتاريخ النهاية');
+    if (body.end < body.start) return taskError('يجب أن يكون تاريخ النهاية بعد تاريخ البداية');
+  }
 
   const btn = $('taskSave');
   saveBusy = true;
@@ -1358,6 +1479,30 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
     if (act === 'notes') { openNotes(id); return; }
+    if (act === 'inq-add') { INQ_EDIT = { taskId: id, id: null, text: '' }; renderList(); focusInq(); return; }
+    if (act === 'inq-edit') {
+      const q = S.inquiries.find((x) => x.id === b.dataset.inq);
+      if (!q) return;
+      INQ_EDIT = { taskId: id, id: q.id, text: q.text };
+      renderList();
+      focusInq();
+      return;
+    }
+    if (act === 'inq-cancel') { INQ_EDIT = null; renderList(); return; }
+    if (act === 'inq-save') { await saveInquiry(id, b.dataset.inq || null, b); return; }
+    if (act === 'inq-del') {
+      if (!confirm('حذف نتيجة الاستعلام دي؟')) return;
+      await withBusy(b, async () => {
+        try {
+          await api('DELETE', `/api/inquiries/${b.dataset.inq}`);
+          await loadState(true);
+          toast('تم حذف نتيجة الاستعلام');
+        } catch (err) {
+          toast(err.message);
+        }
+      });
+      return;
+    }
     if (act === 'del' && !confirm(`حذف «${t.title}»؟`)) return;
     if (act === 'stage') {
       const stage = b.dataset.stage;

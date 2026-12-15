@@ -278,6 +278,25 @@ func (a *app) handleState(w http.ResponseWriter, r *http.Request) {
 			tasks[i].NotesCount = counts[tasks[i].ID]
 		}
 	}
+	// نتيجة الاستعلام travels with the files on the page, so the card needs no
+	// second request. Only the manager and the person the file belongs to see it.
+	allInq, err := a.store.ListInquiries()
+	if err != nil {
+		log.Printf("inquiries: %v", err)
+		allInq = nil
+	}
+	visible := map[string]bool{}
+	for i := range tasks {
+		if me.Role == RoleManager || tasks[i].AssigneeID == me.ID {
+			visible[tasks[i].ID] = true
+		}
+	}
+	inquiries := make([]Inquiry, 0, len(allInq))
+	for _, q := range allInq {
+		if visible[q.TaskID] {
+			inquiries = append(inquiries, q)
+		}
+	}
 	users, err := a.store.ListUsers()
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "حدثت مشكلة في قاعدة البيانات")
@@ -292,6 +311,7 @@ func (a *app) handleState(w http.ResponseWriter, r *http.Request) {
 		"me":        publicUser(me, true),
 		"users":     people,
 		"tasks":     tasks,
+		"inquiries": inquiries,
 		"day":       day,
 		"today":     today,
 		"carried":   moved,
@@ -376,6 +396,16 @@ func (a *app) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 	}
 	form := in.task()
 	cleanTask(&form)
+	records := taskBoard(form) == BoardNileForms80
+	if records {
+		// a نماذج 8 record is dated the day it is entered: no start, no end,
+		// no percentage, so the page it lands on is the day he typed it
+		day := form.Day
+		if !validDay(day) {
+			day = a.today()
+		}
+		form.Day, form.Start, form.End = day, day, day
+	}
 	if msg := validateTask(&form); msg != "" {
 		fail(w, http.StatusBadRequest, msg)
 		return
@@ -391,7 +421,7 @@ func (a *app) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		day = a.today()
 	}
 	progress := 0
-	if in.Progress != nil {
+	if in.Progress != nil && !records {
 		progress = clampProgress(*in.Progress)
 	}
 	t := Task{
@@ -437,6 +467,11 @@ func (a *app) handleUpdateTask(w http.ResponseWriter, r *http.Request) {
 	}
 	form := in.task()
 	cleanTask(&form)
+	records := taskBoard(form) == BoardNileForms80
+	if records {
+		// an edit never moves a record to another day and never asks for dates
+		form.Day, form.Start, form.End = cur.Day, cur.Day, cur.Day
+	}
 	if msg := validateTask(&form); msg != "" {
 		fail(w, http.StatusBadRequest, msg)
 		return
@@ -460,7 +495,7 @@ func (a *app) handleUpdateTask(w http.ResponseWriter, r *http.Request) {
 		cur.Phone = form.Phone
 		cur.Inquiry = form.Inquiry
 	}
-	if in.Progress != nil {
+	if in.Progress != nil && !records {
 		cur.Progress = clampProgress(*in.Progress)
 	}
 	cur.UpdatedAt = time.Now()
@@ -477,7 +512,12 @@ func (a *app) handleUpdateTask(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, "تعذّر حفظ التعديل")
 		return
 	}
-	// the percentage owns the done flag, so an edit to 100 finishes the task
+	// the percentage owns the done flag, so an edit to 100 finishes the task;
+	// a نماذج 8 record has no percentage to move it
+	if records {
+		writeJSON(w, http.StatusOK, saved)
+		return
+	}
 	if saved.Progress >= 100 && !saved.Done {
 		saved, err = a.store.SetDone(saved.ID, true, a.today())
 	} else if saved.Progress < 100 && saved.Done {
@@ -943,6 +983,9 @@ func main() {
 	mux.HandleFunc("GET /api/tasks/{id}/notes", a.handleNotesList)
 	mux.HandleFunc("POST /api/tasks/{id}/notes", a.handleNoteCreate)
 	mux.HandleFunc("DELETE /api/notes/{id}", a.handleNoteDelete)
+	mux.HandleFunc("POST /api/tasks/{id}/inquiries", a.handleInquiryCreate)
+	mux.HandleFunc("PUT /api/inquiries/{id}", a.handleInquiryUpdate)
+	mux.HandleFunc("DELETE /api/inquiries/{id}", a.handleInquiryDelete)
 	mux.HandleFunc("POST /api/users", a.handleCreateUser)
 	mux.HandleFunc("POST /api/users/{id}/password", a.handleResetPassword)
 	mux.HandleFunc("POST /api/users/{id}/active", a.handleSetActive)

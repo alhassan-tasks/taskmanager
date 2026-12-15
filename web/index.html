@@ -344,7 +344,7 @@
         <label for="fTitle" id="fTitleLabel">اسم المهمة</label>
         <input id="fTitle" autocomplete="off" placeholder="مثال: مراجعة ملف التصاريح">
       </div>
-      <div class="row">
+      <div class="row" id="formDates">
         <div class="field">
           <label for="fStart">تاريخ البداية</label>
           <input id="fStart" type="date">
@@ -354,12 +354,12 @@
           <input id="fEnd" type="date">
         </div>
       </div>
-      <div class="field">
+      <div class="field" id="formProgress">
         <label for="fProgress">نسبة الإنجاز</label>
         <select id="fProgress"></select>
       </div>
       <p class="hint" id="taskDayNote"></p>
-      <div class="field">
+      <div class="field" id="formDetails">
         <label for="fDetails"><span id="fDetailsLabel">تفاصيل المهمة</span> <span class="opt">(اختياري)</span></label>
         <textarea id="fDetails" rows="3" placeholder="اكتب المطلوب بدقة…"></textarea>
       </div>
@@ -376,10 +376,6 @@
         <div class="field">
           <label for="fPhone">رقم التليفون <span class="opt">(اختياري)</span></label>
           <input id="fPhone" type="tel" dir="ltr" inputmode="tel" autocomplete="off" placeholder="01xxxxxxxxx">
-        </div>
-        <div class="field">
-          <label for="fInquiry">نتيجة الاستعلام <span class="opt">(اختياري)</span></label>
-          <textarea id="fInquiry" rows="3" dir="auto" placeholder="اكتب نتيجة الاستعلام زي ما ظهرت…"></textarea>
         </div>
       </div>
       <p class="form-error" id="taskError" hidden></p>

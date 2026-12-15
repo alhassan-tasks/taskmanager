@@ -90,7 +90,14 @@ type Task struct {
 
 // OnDay reports whether the task belongs to day d: it was added on or before d
 // and it had not been finished or carried past d.
-func (t Task) OnDay(d string) bool { return t.Day <= d && d <= t.CurrentDay }
+func (t Task) OnDay(d string) bool {
+	// a نماذج 8 record belongs to the day it was entered and to no other day,
+	// so it is never carried forward like an unfinished task
+	if t.Board == BoardNileForms80 {
+		return t.Day == d
+	}
+	return t.Day <= d && d <= t.CurrentDay
+}
 
 type Session struct {
 	TokenHash string
@@ -129,6 +136,12 @@ type Store interface {
 	// SetTaskStage flips one of the three paper toggles on a task.
 	SetTaskStage(id, stage string, done bool) (Task, error)
 	DeleteTask(id string) error
+	ListInquiries() ([]Inquiry, error)
+	CreateInquiry(i Inquiry) (Inquiry, error)
+	InquiryByID(id string) (Inquiry, error)
+	UpdateInquiryText(id, text string, at time.Time) (Inquiry, error)
+	DeleteInquiry(id string) error
+
 	ListNotes(taskID string) ([]Note, error)
 	CreateNote(n Note) (Note, error)
 	NoteByID(id string) (Note, error)

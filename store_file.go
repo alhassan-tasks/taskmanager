@@ -32,6 +32,7 @@ type fileData struct {
 	Attendance  []Attendance  `json:"attendance"`
 	AttSettings AttSettings   `json:"attSettings"`
 	Notes       []Note        `json:"notes"`
+	Inquiries   []Inquiry     `json:"inquiries"`
 }
 
 type fileStore struct {
@@ -372,6 +373,9 @@ func (s *fileStore) CarryOver(today string) (int, error) {
 	moved := 0
 	for i := range s.data.Tasks {
 		t := &s.data.Tasks[i]
+		if t.Board == BoardNileForms80 {
+			continue // a record keeps its own day
+		}
 		if !t.Done && t.CurrentDay < today {
 			t.CurrentDay = today
 			t.UpdatedAt = time.Now()

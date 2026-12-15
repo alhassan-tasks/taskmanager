@@ -109,7 +109,7 @@ func newPGStore(dsn string) (*pgStore, error) {
 		db.Close()
 		return nil, err
 	}
-	if _, err := db.Exec(schemaSQL + attendanceSchemaSQL + trackingSchemaSQL + notesSchemaSQL + boardSchemaSQL + progressSchemaSQL + saveGuardSchemaSQL + caseStagesSchemaSQL + forms80SchemaSQL); err != nil {
+	if _, err := db.Exec(schemaSQL + attendanceSchemaSQL + trackingSchemaSQL + notesSchemaSQL + boardSchemaSQL + progressSchemaSQL + saveGuardSchemaSQL + caseStagesSchemaSQL + forms80SchemaSQL + inquiriesSchemaSQL); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -395,7 +395,7 @@ func (s *pgStore) ExtendEnd(id, fromEnd, day string) (Task, error) {
 
 func (s *pgStore) CarryOver(today string) (int, error) {
 	res, err := s.db.Exec(`UPDATE tasks SET current_day=$1::date, updated_at=now()
-		WHERE done = false AND current_day < $1::date`, today)
+		WHERE done = false AND current_day < $1::date AND board <> $2`, today, BoardNileForms80)
 	if err != nil {
 		return 0, err
 	}
