@@ -46,6 +46,7 @@ const (
 	BoardNileImportant = "nile_important"
 	BoardNileReady     = "nile_ready"
 	BoardNileApproved  = "nile_approved"
+	BoardNileForms80   = "nile_forms80"
 )
 
 type Task struct {
@@ -72,6 +73,14 @@ type Task struct {
 	// OpID is the id of the save attempt that created the row: a retry after a
 	// dropped connection carries the same one, so it cannot create a second row.
 	OpID string `json:"-"`
+	// نماذج 8 carries the client's three numbers next to his name. They live
+	// in their own columns so each one can be copied on its own.
+	TxNo       string `json:"txNo"`
+	NationalID string `json:"nationalId"`
+	Phone      string `json:"phone"`
+	// نتيجة الاستعلام: what the government site answered. He types it himself,
+	// so it stays free text and is never fetched.
+	Inquiry string `json:"inquiry"`
 	// The three papers a reconciliation file needs, each a toggle of its own:
 	// الزراعة، إفادة مجلس قروي، التتبع الزمني.
 	Plant   bool `json:"plant"`
@@ -177,6 +186,36 @@ func cleanTask(t *Task) {
 	t.Details = strings.TrimSpace(t.Details)
 	t.Start = strings.TrimSpace(t.Start)
 	t.End = strings.TrimSpace(t.End)
+	t.TxNo = strings.TrimSpace(t.TxNo)
+	t.NationalID = strings.TrimSpace(t.NationalID)
+	t.Phone = strings.TrimSpace(t.Phone)
+	t.Inquiry = strings.TrimSpace(t.Inquiry)
+	if len([]rune(t.Inquiry)) > 2000 {
+		t.Inquiry = string([]rune(t.Inquiry)[:2000])
+	}
+}
+
+// digitsOnly and plainRef keep the three numbers on a نماذج 8 file to what a
+// number can hold, so a copied value is never a sentence.
+func digitsOnly(s string) bool {
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func plainRef(s string) bool {
+	for _, r := range s {
+		switch {
+		case r >= '0' && r <= '9', r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z',
+			r == '-', r == '/', r == '.':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func validateTask(t *Task) string {
@@ -197,6 +236,17 @@ func validateTask(t *Task) string {
 	}
 	if t.End < t.Start {
 		return "يجب أن يكون تاريخ النهاية بعد تاريخ البداية"
+	}
+	if t.Board == BoardNileForms80 {
+		if !plainRef(t.TxNo) {
+			return "رقم المعاملة يكون أرقام أو حروف إنجليزية فقط"
+		}
+		if !digitsOnly(t.NationalID) {
+			return "الرقم القومي يكون أرقام فقط"
+		}
+		if !digitsOnly(t.Phone) {
+			return "رقم التليفون يكون أرقام فقط"
+		}
 	}
 	return ""
 }

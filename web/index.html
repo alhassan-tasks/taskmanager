@@ -363,6 +363,25 @@
         <label for="fDetails"><span id="fDetailsLabel">تفاصيل المهمة</span> <span class="opt">(اختياري)</span></label>
         <textarea id="fDetails" rows="3" placeholder="اكتب المطلوب بدقة…"></textarea>
       </div>
+      <!-- نماذج 8 only: the client's three numbers, each one copyable from the card -->
+      <div id="form80" hidden>
+        <div class="field">
+          <label for="fNationalId">الرقم القومي <span class="opt">(اختياري)</span></label>
+          <input id="fNationalId" type="text" dir="ltr" inputmode="numeric" autocomplete="off" placeholder="14 رقم">
+        </div>
+        <div class="field">
+          <label for="fTxNo">رقم المعاملة <span class="opt">(اختياري)</span></label>
+          <input id="fTxNo" type="text" dir="ltr" inputmode="text" autocomplete="off" placeholder="12345">
+        </div>
+        <div class="field">
+          <label for="fPhone">رقم التليفون <span class="opt">(اختياري)</span></label>
+          <input id="fPhone" type="tel" dir="ltr" inputmode="tel" autocomplete="off" placeholder="01xxxxxxxxx">
+        </div>
+        <div class="field">
+          <label for="fInquiry">نتيجة الاستعلام <span class="opt">(اختياري)</span></label>
+          <textarea id="fInquiry" rows="3" dir="auto" placeholder="اكتب نتيجة الاستعلام زي ما ظهرت…"></textarea>
+        </div>
+      </div>
       <p class="form-error" id="taskError" hidden></p>
       <div class="modal-actions">
         <button type="button" class="btn ghost" id="taskCancel">إلغاء</button>

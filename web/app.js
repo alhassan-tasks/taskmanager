@@ -176,8 +176,39 @@ const BOARDS = {
     willAdd: 'سيُضاف الملف إلى صفحة',
     added: 'تمت إضافة الملف',
   },
+  /* نماذج 8: the client's file with his three numbers on it. Same card; each
+     number carries its own copy button. */
+  nile_forms80: {
+    title: 'مكتب النيل — نماذج 8',
+    sub: 'نماذج العملاء بأرقامها: كل رقم على البطاقة ليه زرار نسخ.',
+    newBtn: 'نموذج جديد',
+    listHead: 'نماذج 8',
+    todayTile: 'نماذج اليوم',
+    search: 'ابحث باسم العميل أو برقم المعاملة…',
+    unit: 'نموذج',
+    emptyTitle: 'لا توجد نماذج في هذا اليوم',
+    emptyHint: 'اضغط «نموذج جديد» لتسجيل أول نموذج.',
+    emptyHintEmployee: 'لم يضف المدير نماذج لهذا اليوم بعد.',
+    newTitle: 'نموذج جديد',
+    editTitle: 'تعديل النموذج',
+    saveBtn: 'حفظ النموذج',
+    titleLabel: 'اسم العميل',
+    titlePlaceholder: 'مثال: محمد أحمد عبد الله',
+    detailsLabel: 'تفاصيل النموذج',
+    titleRequired: 'أدخل اسم العميل',
+    addedOn: 'أُضيف النموذج بتاريخ',
+    willAdd: 'سيُضاف النموذج إلى صفحة',
+    added: 'تمت إضافة النموذج',
+  },
 };
-const NILE_BOARDS = ['nile_important', 'nile_ready', 'nile_approved'];
+
+// the three numbers a نماذج 8 file carries, and the words used when copying
+const NUM_FIELDS = [
+  ['nationalId', 'الرقم القومي'],
+  ['txNo', 'رقم المعاملة'],
+  ['phone', 'رقم التليفون'],
+];
+const NILE_BOARDS = ['nile_important', 'nile_ready', 'nile_approved', 'nile_forms80'];
 const B = () => BOARDS[BOARD];
 
 const $ = (id) => document.getElementById(id);
@@ -366,6 +397,8 @@ function applyBoardLabels() {
     x.classList.toggle('is-on', on);
   });
   $('btnNileBack').hidden = !NILE_BOARDS.includes(BOARD);
+  // the three number fields belong to نماذج 8 alone
+  $('form80').hidden = BOARD !== 'nile_forms80';
 }
 
 async function switchBoard(board) {
@@ -386,6 +419,7 @@ const NILE_ICONS = {
   nile_important: '<path d="M12 3 4 7v13h16V7z"/><path d="M9 20v-6h6v6"/>',
   nile_ready: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9.5 14.5l2 2 3.5-4"/>',
   nile_approved: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9.5"/>',
+  nile_forms80: '<path d="M9 3h6a2 2 0 0 1 2 2v0H7v0a2 2 0 0 1 2-2z"/><path d="M7 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-1"/><path d="M8.5 11h7M8.5 15h4"/>',
 };
 
 function openNile() {
@@ -636,6 +670,26 @@ function renderList() {
       actions += `<button class="btn link danger sm" data-act="del" data-id="${t.id}">حذف</button>`;
     }
 
+    // نماذج 8: each number sits on its own line with a copy button beside it
+    const nums = BOARD === 'nile_forms80'
+      ? `<div class="nums">${NUM_FIELDS.map(([key, label]) => {
+          const v = String(t[key] || '').trim();
+          return `<div class="num-row">
+            <span class="num-lbl">${label}</span>
+            <b class="num-val${v ? '' : ' none'}" dir="ltr">${v ? esc(v) : '—'}</b>
+            ${v ? `<button class="btn copy" type="button" data-act="copy" data-field="${key}" data-id="${t.id}" title="نسخ ${label}">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>
+              نسخ</button>` : ''}
+          </div>`;
+        }).join('')}</div>`
+      : '';
+    const inquiry = BOARD === 'nile_forms80'
+      ? `<div class="inquiry">
+          <span class="num-lbl">نتيجة الاستعلام</span>
+          <p class="inquiry-text${String(t.inquiry || '').trim() ? '' : ' none'}" dir="auto">${String(t.inquiry || '').trim() ? esc(t.inquiry) : 'لسه مكتوبة'}</p>
+        </div>`
+      : '';
+
     // every تصالح file carries its three papers at the foot of the card
     const papers = BOARD === 'cases'
       ? `<div class="card-stages">${PAPERS.map(([key, label, icon]) => {
@@ -660,6 +714,8 @@ function renderList() {
             ${tags}
           </div>
           ${details}
+          ${nums}
+          ${inquiry}
           <p class="hintline">${esc(hintText(t))}</p>
           <div class="prog" title="نسبة الإنجاز ${prog}%">
             <span class="prog-track"><i style="width:${prog}%"></i></span>
@@ -678,6 +734,50 @@ function renderList() {
 }
 
 /* ------------------------------ task form ------------------------------ */
+function numInputId(key) {
+  return key === 'txNo' ? 'fTxNo' : key === 'nationalId' ? 'fNationalId' : 'fPhone';
+}
+
+/* One tap on a number puts it on the clipboard, then says so in words and on
+   the button itself. The fallback covers a browser that withholds clipboard
+   access, so a copy never silently does nothing. */
+async function copyNumber(text, label, btn) {
+  const value = String(text || '').trim();
+  if (!value) return;
+  let ok = false;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(value);
+      ok = true;
+    }
+  } catch (e) { ok = false; }
+  if (!ok) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = value;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '-1000px';
+      document.body.appendChild(ta);
+      ta.select();
+      ta.setSelectionRange(0, value.length);
+      ok = document.execCommand('copy');
+      ta.remove();
+    } catch (e) { ok = false; }
+  }
+  if (ok) {
+    toast(`تم نسخ ${label}`);
+    if (btn) {
+      const html = btn.innerHTML;
+      btn.classList.add('done');
+      btn.innerHTML = 'تم النسخ';
+      setTimeout(() => { btn.classList.remove('done'); btn.innerHTML = html; }, 1600);
+    }
+  } else {
+    toast('مش قادر أنسخ تلقائيًا، اضغط مطوّل على الرقم وانسخه');
+  }
+}
+
 function openTask(task) {
   if (!S.isManager) return;
   editingTaskId = task ? task.id : null;
@@ -700,6 +800,8 @@ function openTask(task) {
   $('fStart').value = task ? task.start : S.day;
   $('fEnd').value = task ? task.end : addDays(S.day, 7);
   $('fDetails').value = task ? task.details : '';
+  NUM_FIELDS.forEach(([key]) => { $(numInputId(key)).value = task ? (task[key] || '') : ''; });
+  $('fInquiry').value = task ? (task.inquiry || '') : '';
   $('fProgress').innerHTML = Array.from({ length: 11 }, (_, i) => i * 10)
     .map((p) => `<option value="${p}">${p}%${p === 100 ? ' — مكتملة' : ''}</option>`).join('');
   $('fProgress').value = String(task ? (task.progress || 0) : 0);
@@ -734,6 +836,10 @@ async function submitTask(e) {
     // row it already wrote instead of adding a second one
     opId: taskOpId,
   };
+  if (BOARD === 'nile_forms80') {
+    NUM_FIELDS.forEach(([key]) => { body[key] = $(numInputId(key)).value.trim(); });
+    body.inquiry = $('fInquiry').value.trim();
+  }
   if (wasEdit) {
     // an edit only sends the percentage when he actually changed it, so saving
     // a title cannot undo a percentage someone else moved meanwhile
@@ -1245,6 +1351,12 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!t) return;
     const act = b.dataset.act;
     if (act === 'edit') { openTask(t); return; }
+    if (act === 'copy') {
+      const key = b.dataset.field;
+      const label = (NUM_FIELDS.find((f) => f[0] === key) || [, 'الرقم'])[1];
+      copyNumber(t[key], label, b);
+      return;
+    }
     if (act === 'notes') { openNotes(id); return; }
     if (act === 'del' && !confirm(`حذف «${t.title}»؟`)) return;
     if (act === 'stage') {

@@ -684,6 +684,24 @@ button.stage.off:hover{box-shadow:0 6px 16px rgba(224,0,0,.36)}
 /* ---------- the three papers at the foot of every تصالح card ----------
    الزراعة، إفادة مجلس قروي، التتبع الزمني: one toggle each, vivid red until
    they are done and vivid green once they are. */
+/* نماذج 8: the client's three numbers, each one with its own copy button, then
+   the inquiry result as a line of text he wrote himself. */
+.nums{display:flex;flex-direction:column;gap:6px;margin:10px 0 2px}
+.num-row{display:flex;align-items:center;gap:8px;background:#f4f7fc;border:1px solid var(--line);border-radius:12px;padding:6px 10px}
+.num-lbl{font-size:12.5px;font-weight:800;color:var(--ink-2);flex:0 0 auto}
+.num-val{flex:1 1 auto;min-width:0;text-align:start;word-break:break-all;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:15px;font-weight:800;color:var(--ink);letter-spacing:.4px}
+.num-val.none{font-family:inherit;font-weight:700;letter-spacing:0;color:#9aa4b2}
+.btn.copy{flex:0 0 auto;padding:6px 11px;font-size:12.5px;border-radius:9px;
+  background:#fff;color:#1d4ed8;border-color:#bcd0f5;font-weight:800}
+.btn.copy svg{width:15px;height:15px}
+.btn.copy:hover{background:#eef4ff}
+.btn.copy.done{background:#0a8f2f;border-color:#0a8f2f;color:#fff}
+.inquiry{margin-top:8px;background:#fffdf4;border:1px solid #efe2bd;border-radius:12px;padding:8px 11px}
+.inquiry .num-lbl{display:block;margin-bottom:3px}
+.inquiry-text{margin:0;font-size:14px;line-height:1.65;color:var(--ink);white-space:pre-wrap;word-break:break-word}
+.inquiry-text.none{color:#9aa4b2}
+
 .card-stages{display:flex;gap:8px;padding:10px 14px 12px;border-top:1px solid var(--line);flex-wrap:nowrap}
 .paper{flex:1 1 0;min-width:0;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;
   gap:3px;padding:7px 6px;border-radius:12px;border:2px solid;font:inherit;line-height:1.2;cursor:pointer;
@@ -741,6 +759,7 @@ button.paper:active{transform:scale(.97)}
 .nile-card:active{transform:scale(.98)}
 .nile-card[data-nile="nile_ready"]{--nc:#b45309;background:linear-gradient(180deg,#fff,#fff9f2)}
 .nile-card[data-nile="nile_approved"]{--nc:#0f7a58;background:linear-gradient(180deg,#fff,#f4fdf9)}
+.nile-card[data-nile="nile_forms80"]{--nc:#6d28d9;background:linear-gradient(180deg,#fff,#faf7ff)}
 .nile-ic{width:64px;height:64px;border-radius:20px;display:grid;place-items:center;
   background:var(--nc);color:#fff;box-shadow:0 8px 18px -10px var(--nc)}
 .nile-ic svg{width:34px;height:34px}
@@ -749,6 +768,12 @@ button.paper:active{transform:scale(.97)}
 .nile-late{font-size:12px;font-weight:800;color:#fff;background:#c33a34;border-radius:999px;padding:3px 11px}
 .nile-hint{margin-top:2px}
 
+@media (max-width:520px){
+  .num-row{flex-wrap:wrap;gap:4px 8px}
+  .num-lbl{flex:1 0 100%}
+  .num-val{font-size:14.5px}
+  .btn.copy{padding:5px 10px;font-size:12px}
+}
 @media (max-width:760px){
   .nile-grid{grid-template-columns:1fr;gap:10px}
   .nile-card{flex-direction:row;text-align:start;padding:14px 16px;gap:12px;align-items:center}

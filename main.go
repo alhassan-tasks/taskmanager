@@ -305,7 +305,7 @@ func (a *app) handleState(w http.ResponseWriter, r *http.Request) {
 func taskBoard(t Task) string {
 	switch t.Board {
 	case BoardCases, BoardLicenses, BoardLegal,
-		BoardNileImportant, BoardNileReady, BoardNileApproved:
+		BoardNileImportant, BoardNileReady, BoardNileApproved, BoardNileForms80:
 		return t.Board
 	}
 	return BoardTasks
@@ -315,7 +315,7 @@ func taskBoard(t Task) string {
 func boardParam(r *http.Request) string {
 	switch r.URL.Query().Get("board") {
 	case BoardCases, BoardLicenses, BoardLegal,
-		BoardNileImportant, BoardNileReady, BoardNileApproved:
+		BoardNileImportant, BoardNileReady, BoardNileApproved, BoardNileForms80:
 		return r.URL.Query().Get("board")
 	}
 	return BoardTasks
@@ -343,6 +343,10 @@ type taskInput struct {
 	End        string `json:"end"`
 	Day        string `json:"day"`
 	Board      string `json:"board"`
+	TxNo       string `json:"txNo"`
+	NationalID string `json:"nationalId"`
+	Phone      string `json:"phone"`
+	Inquiry    string `json:"inquiry"`
 	Progress   *int   `json:"progress"`
 	// OpID identifies one save attempt from the page. A retry after a dropped
 	// connection reuses it, so the server answers with the row it already made
@@ -357,6 +361,7 @@ func (in taskInput) task() Task {
 	return Task{
 		AssigneeID: in.AssigneeID, Title: in.Title, Details: in.Details,
 		Start: in.Start, End: in.End, Day: in.Day, Board: in.Board,
+		TxNo: in.TxNo, NationalID: in.NationalID, Phone: in.Phone, Inquiry: in.Inquiry,
 	}
 }
 
@@ -393,6 +398,7 @@ func (a *app) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		ID: newID(), Board: taskBoard(form), AssigneeID: assignee.ID, Assignee: assignee.Name,
 		Title: form.Title, Details: form.Details, Start: form.Start, End: form.End,
 		Day: day, CurrentDay: day, Progress: progress,
+		TxNo: form.TxNo, NationalID: form.NationalID, Phone: form.Phone, Inquiry: form.Inquiry,
 		CreatedAt: now, UpdatedAt: now, CreatedBy: me.ID, OpID: in.OpID,
 	}
 	saved, err := a.store.CreateTask(t)
@@ -446,6 +452,14 @@ func (a *app) handleUpdateTask(w http.ResponseWriter, r *http.Request) {
 	cur.Details = form.Details
 	cur.Start = form.Start
 	cur.End = form.End
+	// the four نماذج 8 fields are written only from that board, so a page that
+	// does not carry them can never blank a number he already saved
+	if taskBoard(form) == BoardNileForms80 {
+		cur.TxNo = form.TxNo
+		cur.NationalID = form.NationalID
+		cur.Phone = form.Phone
+		cur.Inquiry = form.Inquiry
+	}
 	if in.Progress != nil {
 		cur.Progress = clampProgress(*in.Progress)
 	}

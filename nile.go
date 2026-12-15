@@ -28,6 +28,7 @@ var nileBoards = []struct {
 	{BoardNileImportant, "الملفات الهامة"},
 	{BoardNileReady, "الملفات الجاهزة للاعتماد"},
 	{BoardNileApproved, "الملفات المعتمدة"},
+	{BoardNileForms80, "نماذج 8"},
 }
 
 // handleNileSummary answers the three icons with how many files each holds.
