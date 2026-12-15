@@ -388,12 +388,16 @@ func (s *fileStore) CarryOver(today string) (int, error) {
 	return moved, s.saveLocked()
 }
 
-func (s *fileStore) SetPlace(id, place string) (Task, error) {
+func (s *fileStore) SetStep(id, step string, on bool) (Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range s.data.Tasks {
 		if s.data.Tasks[i].ID == id {
-			s.data.Tasks[i].Place = place
+			if step == "council" {
+				s.data.Tasks[i].CouncilDone = on
+			} else {
+				s.data.Tasks[i].OfficeDone = on
+			}
 			s.data.Tasks[i].UpdatedAt = time.Now()
 			return s.data.Tasks[i], s.saveLocked()
 		}

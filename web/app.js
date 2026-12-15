@@ -753,10 +753,12 @@ function renderList() {
       : '';
     const inquiry = rec ? inqBlock(t) : '';
     // where the file physically is: red at the office, green at the council
+    // two switches, each on its own: green once that step has happened, red
+    // while it has not. Both can be green, both can be red.
     const places = file
       ? `<div class="places">
-          <button type="button" class="btn place office${t.place === 'office' ? ' on' : ''}" data-act="place" data-place="office" data-id="${t.id}" aria-pressed="${t.place === 'office'}">مكتب</button>
-          <button type="button" class="btn place council${t.place === 'council' ? ' on' : ''}" data-act="place" data-place="council" data-id="${t.id}" aria-pressed="${t.place === 'council'}">مجلس</button>
+          <button type="button" class="btn place office${t.officeDone ? ' on' : ''}" data-act="filestep" data-step="office" data-id="${t.id}" aria-pressed="${!!t.officeDone}">مكتب</button>
+          <button type="button" class="btn place council${t.councilDone ? ' on' : ''}" data-act="filestep" data-step="council" data-id="${t.id}" aria-pressed="${!!t.councilDone}">مجلس</button>
         </div>`
       : '';
 
@@ -775,7 +777,7 @@ function renderList() {
           </${tag}>`;
         }).join('')}</div>`
       : '';
-    const cardClass = rec ? 'st-record' : file ? (t.place === 'office' ? 'st-file-office' : t.place === 'council' ? 'st-file-council' : 'st-file') : 'st-' + st;
+    const cardClass = rec ? 'st-record' : file ? 'st-file' : 'st-' + st;
     return `<article class="card ${cardClass}">
       <div class="card-body">
         <div class="card-main">
@@ -1534,16 +1536,17 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
     if (act === 'notes') { openNotes(id); return; }
-    if (act === 'place') {
-      const place = b.dataset.place;
-      if (t.place === place) return;
+    if (act === 'filestep') {
+      const step = b.dataset.step;
+      const on = !(step === 'office' ? t.officeDone : t.councilDone);
       await withBusy(b, async () => {
         try {
-          await api('POST', `/api/tasks/${id}/place`, { place });
+          await api('POST', `/api/tasks/${id}/step`, { step, on });
           await loadState(true);
-          toast(place === 'office' ? 'الملف في المكتب' : 'الملف في المجلس');
+          const name = step === 'office' ? 'المكتب' : 'المجلس';
+          toast(on ? `اتسجل وصول الملف لـ${name}` : `اتشال تسجيل ${name}`);
         } catch (err) {
-          toast(err.message || 'مكان الملف لم يتغير');
+          toast(err.message || 'الخطوة لم تُحفظ');
         }
       });
       return;

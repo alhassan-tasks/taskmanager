@@ -728,19 +728,17 @@ button.stage.off:hover{box-shadow:0 6px 16px rgba(224,0,0,.36)}
 .inq-err{margin:6px 0 0;font-size:12.5px;font-weight:700;color:#b23b3b}
 .inq-form-actions{display:flex;gap:8px;margin-top:7px}
 .card.st-record{--st:#6d28d9;--st-soft:#faf8ff;--st-soft2:#f1ebfd}
-/* where a file is: red frame at the office, green at the council, grey until he says */
+/* a file card keeps a neutral frame: the two switches carry the information */
 .card.st-file{--st:#94a3b8;--st-soft:#fbfcfe;--st-soft2:#f2f6fa}
-.card.st-file-office{--st:#c0392b;--st-soft:#fff7f6;--st-soft2:#fdeae7}
-.card.st-file-council{--st:#0a8f2f;--st-soft:#f5fdf8;--st-soft2:#e6f8ec}
 
-/* مكتب / مجلس: one tap moves the file, and the colour reads across the desk */
+/* مكتب / مجلس: two switches of their own. Red until that step happens, green
+   once it has, and each is tapped on its own. */
 .places{display:flex;gap:10px;margin:12px 0 2px}
 .btn.place{flex:1 1 0;padding:12px 10px;font-size:16px;font-weight:900;border-radius:12px;letter-spacing:.3px;
-  background:#fff;border-width:2px;border-style:solid}
-.btn.place.office{color:#c0392b;border-color:#e7b3ac;background:#fff8f7}
-.btn.place.council{color:#0a8f2f;border-color:#a9d6bb;background:#f6fdf8}
-.btn.place.office.on{background:#c0392b;border-color:#c0392b;color:#fff;box-shadow:0 6px 16px -8px rgba(192,57,43,.7)}
-.btn.place.council.on{background:#0a8f2f;border-color:#0a8f2f;color:#fff;box-shadow:0 6px 16px -8px rgba(10,143,47,.7)}
+  background:#c0392b;border:2px solid #c0392b;color:#fff;box-shadow:0 6px 16px -8px rgba(192,57,43,.55)}
+.btn.place:hover{background:#b03325}
+.btn.place.on{background:#0a8f2f;border-color:#0a8f2f;box-shadow:0 6px 16px -8px rgba(10,143,47,.6)}
+.btn.place.on:hover{background:#0a7d29}
 .btn.place:active{transform:translateY(1px)}
 
 .card-stages{display:flex;gap:8px;padding:10px 14px 12px;border-top:1px solid var(--line);flex-wrap:nowrap}

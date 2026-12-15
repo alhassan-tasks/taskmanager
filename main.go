@@ -387,9 +387,9 @@ func (in taskInput) task() Task {
 	}
 }
 
-// handleTaskPlace moves a مكتب النيل file between the office and the council.
-// One tap, and the card shows where it is.
-func (a *app) handleTaskPlace(w http.ResponseWriter, r *http.Request) {
+// handleTaskStep flips one of a file's two switches: مكتب (reached the office)
+// or مجلس (reached the council). Each is independent of the other.
+func (a *app) handleTaskStep(w http.ResponseWriter, r *http.Request) {
 	me, ok := a.requireUser(w, r)
 	if !ok {
 		return
@@ -404,7 +404,7 @@ func (a *app) handleTaskPlace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !isFileBoard(taskBoard(*t)) {
-		fail(w, http.StatusBadRequest, "مكان الملف خاص بأقسام مكتب النيل")
+		fail(w, http.StatusBadRequest, "خطوات الملف خاصة بأقسام مكتب النيل")
 		return
 	}
 	if me.Role != RoleManager && t.AssigneeID != me.ID {
@@ -412,19 +412,20 @@ func (a *app) handleTaskPlace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Place string `json:"place"`
+		Step string `json:"step"`
+		On   bool   `json:"on"`
 	}
 	if !decode(w, r, &in) {
 		return
 	}
-	place := strings.TrimSpace(in.Place)
-	if place != "office" && place != "council" {
-		fail(w, http.StatusBadRequest, "مكان الملف لازم يكون المكتب أو المجلس")
+	step := strings.TrimSpace(in.Step)
+	if step != "office" && step != "council" {
+		fail(w, http.StatusBadRequest, "الخطوة لازم تكون المكتب أو المجلس")
 		return
 	}
-	saved, err := a.store.SetPlace(t.ID, place)
+	saved, err := a.store.SetStep(t.ID, step, in.On)
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "تعذّر حفظ مكان الملف")
+		fail(w, http.StatusInternalServerError, "تعذّر حفظ حالة الملف")
 		return
 	}
 	writeJSON(w, http.StatusOK, saved)
@@ -1039,7 +1040,7 @@ func main() {
 	mux.HandleFunc("POST /api/tasks/{id}/progress", a.handleProgress)
 	mux.HandleFunc("POST /api/tasks/{id}/extend", a.handleExtend)
 	mux.HandleFunc("POST /api/tasks/{id}/stage", a.handleTaskStage)
-	mux.HandleFunc("POST /api/tasks/{id}/place", a.handleTaskPlace)
+	mux.HandleFunc("POST /api/tasks/{id}/step", a.handleTaskStep)
 	mux.HandleFunc("POST /api/tasks/{id}/job", a.handleTaskJobCreate)
 	mux.HandleFunc("GET /api/helper/token", a.handleHelperToken)
 	mux.HandleFunc("POST /api/helper/token", a.handleHelperToken)

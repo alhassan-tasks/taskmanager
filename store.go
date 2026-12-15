@@ -78,9 +78,11 @@ type Task struct {
 	TxNo       string `json:"txNo"`
 	NationalID string `json:"nationalId"`
 	Phone      string `json:"phone"`
-	// Place is where a مكتب النيل file physically is: at the office or at the
-	// council. Empty until he says.
-	Place string `json:"place"`
+	// A ملف has two steps, each a switch of its own: مكتب is green once the file
+	// reached the office, مجلس once it reached the council. Both can be on, both
+	// can be off, and neither follows from the other.
+	OfficeDone  bool `json:"officeDone"`
+	CouncilDone bool `json:"councilDone"`
 	// نتيجة الاستعلام: what the government site answered. He types it himself,
 	// so it stays free text and is never fetched.
 	Inquiry string `json:"inquiry"`
@@ -194,7 +196,8 @@ type Store interface {
 	// returns how many moved. It runs on every page load, so a day nobody
 	// opened is caught up on the next visit.
 	CarryOver(today string) (int, error)
-	SetPlace(id, place string) (Task, error)
+	// SetStep flips one of the two file switches: مكتب or مجلس.
+	SetStep(id, step string, on bool) (Task, error)
 }
 
 func newID() string {
@@ -273,9 +276,6 @@ func validateTask(t *Task) string {
 	}
 	if t.End < t.Start {
 		return "يجب أن يكون تاريخ النهاية بعد تاريخ البداية"
-	}
-	if t.Place != "" && t.Place != "office" && t.Place != "council" {
-		return "مكان الملف لازم يكون المكتب أو المجلس"
 	}
 	if t.Board == BoardNileForms80 {
 		if !plainRef(t.TxNo) {
