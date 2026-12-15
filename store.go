@@ -78,6 +78,9 @@ type Task struct {
 	TxNo       string `json:"txNo"`
 	NationalID string `json:"nationalId"`
 	Phone      string `json:"phone"`
+	// Place is where a مكتب النيل file physically is: at the office or at the
+	// council. Empty until he says.
+	Place string `json:"place"`
 	// نتيجة الاستعلام: what the government site answered. He types it himself,
 	// so it stays free text and is never fetched.
 	Inquiry string `json:"inquiry"`
@@ -90,10 +93,30 @@ type Task struct {
 
 // OnDay reports whether the task belongs to day d: it was added on or before d
 // and it had not been finished or carried past d.
+// isSimpleBoard marks the boards that are a register of what was entered that
+// day rather than a task with dates and a percentage: نماذج 8 and the three
+// مكتب النيل file lists.
+func isSimpleBoard(board string) bool {
+	switch board {
+	case BoardNileForms80, BoardNileImportant, BoardNileReady, BoardNileApproved:
+		return true
+	}
+	return false
+}
+
+// isFileBoard marks the three مكتب النيل file lists, the ones that carry a place.
+func isFileBoard(board string) bool {
+	switch board {
+	case BoardNileImportant, BoardNileReady, BoardNileApproved:
+		return true
+	}
+	return false
+}
+
 func (t Task) OnDay(d string) bool {
-	// a نماذج 8 record belongs to the day it was entered and to no other day,
+	// a record or a file belongs to the day it was entered and to no other day,
 	// so it is never carried forward like an unfinished task
-	if t.Board == BoardNileForms80 {
+	if isSimpleBoard(t.Board) {
 		return t.Day == d
 	}
 	return t.Day <= d && d <= t.CurrentDay
@@ -171,6 +194,7 @@ type Store interface {
 	// returns how many moved. It runs on every page load, so a day nobody
 	// opened is caught up on the next visit.
 	CarryOver(today string) (int, error)
+	SetPlace(id, place string) (Task, error)
 }
 
 func newID() string {
@@ -249,6 +273,9 @@ func validateTask(t *Task) string {
 	}
 	if t.End < t.Start {
 		return "يجب أن يكون تاريخ النهاية بعد تاريخ البداية"
+	}
+	if t.Place != "" && t.Place != "office" && t.Place != "council" {
+		return "مكان الملف لازم يكون المكتب أو المجلس"
 	}
 	if t.Board == BoardNileForms80 {
 		if !plainRef(t.TxNo) {

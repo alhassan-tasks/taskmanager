@@ -114,7 +114,8 @@ const BOARDS = {
      progress and dates as a task; only the words say ملف instead of مهمة. */
   nile_important: {
     title: 'مكتب النيل — الملفات الهامة',
-    sub: 'ملفات العملاء اللي محتاجة متابعة قريبة، بنفس بطاقة المهمة.',
+    short: 'الملفات الهامة',
+    sub: 'ملفات العملاء اللي محتاجة متابعة قريبة.',
     newBtn: 'ملف جديد',
     listHead: 'الملفات الهامة',
     todayTile: 'ملفات اليوم',
@@ -136,6 +137,7 @@ const BOARDS = {
   },
   nile_ready: {
     title: 'مكتب النيل — الجاهزة للاعتماد',
+    short: 'الجاهزة للاعتماد',
     sub: 'ملفات خلصت وباقي اعتمادها.',
     newBtn: 'ملف جديد',
     listHead: 'الملفات الجاهزة للاعتماد',
@@ -158,6 +160,7 @@ const BOARDS = {
   },
   nile_approved: {
     title: 'مكتب النيل — الملفات المعتمدة',
+    short: 'المعتمدة',
     sub: 'ملفات اتاعتمدت وخلصت.',
     newBtn: 'ملف جديد',
     listHead: 'الملفات المعتمدة',
@@ -182,6 +185,7 @@ const BOARDS = {
      number carries its own copy button. */
   nile_forms80: {
     title: 'مكتب النيل — نماذج 8',
+    short: 'نماذج 8',
     sub: 'نماذج العملاء بأرقامها: كل رقم على البطاقة ليه زرار نسخ.',
     newBtn: 'نموذج جديد',
     listHead: 'نماذج 8',
@@ -207,6 +211,10 @@ const BOARDS = {
 // a نماذج 8 entry is a record, not a task: it is dated the day it was entered
 // and carries no dates, no percentage and no details
 const isRecord = () => BOARD === 'nile_forms80';
+// the three مكتب النيل file lists: one date, no percentage, and a place
+const isFileBoard = () => ['nile_important', 'nile_ready', 'nile_approved'].includes(BOARD);
+// a board that is a register of what was entered that day, not a task with dates
+const isSimple = () => isRecord() || isFileBoard();
 const inqFor = (taskId) => S.inquiries.filter((q) => q.taskId === taskId);
 
 // the three numbers a نماذج 8 file carries, and the words used when copying
@@ -391,7 +399,7 @@ function show(id) {
 /* Both boards share one page: only the words and the list underneath change. */
 function applyBoardLabels() {
   const b = B();
-  $('brandTitle').textContent = b.title;
+  $('brandTitle').textContent = (innerWidth <= 760 && b.short) ? b.short : b.title;
   $('brandSub').textContent = b.sub;
   $('btnNewLabel').textContent = b.newBtn;
   $('listTitle').textContent = b.listHead;
@@ -407,12 +415,14 @@ function applyBoardLabels() {
   // the three number fields belong to نماذج 8 alone, and that board drops the
   // dates, the percentage and the details it never uses
   const rec = isRecord();
+  const simple = isSimple();
   $('form80').hidden = !rec;
-  $('formDates').hidden = rec;
-  $('formProgress').hidden = rec;
-  $('formDetails').hidden = rec;
-  $('chips').style.display = rec ? 'none' : '';
-  if (rec && ['active', 'late', 'done'].includes(F.status)) F.status = '';
+  $('formDates').hidden = simple;
+  $('formProgress').hidden = simple;
+  $('formDetails').hidden = simple;
+  // these boards are not filtered by status any more
+  $('chips').style.display = simple ? 'none' : '';
+  if (simple && ['active', 'late', 'done'].includes(F.status)) F.status = '';
 }
 
 async function switchBoard(board) {
@@ -578,8 +588,8 @@ function visibleTasks() {
     }
     return true;
   });
-  if (isRecord()) {
-    // newest record first, which is the one he just typed
+  if (isSimple()) {
+    // newest first, which is the one he just typed
     list.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
     return list;
   }
@@ -614,7 +624,14 @@ function render() {
     const on = F.status === stat;
     return `<button type="button" class="stat ${cls}${on ? ' is-on' : ''}" data-stat="${stat}" aria-pressed="${on}"><b>${num}</b><span>${label}</span></button>`;
   };
-  if (isRecord()) {
+  if (isFileBoard()) {
+    // no percentage here, so the tiles count the files themselves
+    const withNotes = S.tasks.filter((t) => t.notesCount).length;
+    $('stats').innerHTML =
+      box('', S.tasks.length, B().todayTile, '') +
+      box('s-active', withNotes, 'عليها ملاحظات', 'notes');
+    $('stats').classList.add('few');
+  } else if (isRecord()) {
     // a record has no due date and no percentage, so its tiles count what a
     // record actually carries: the entries themselves and their inquiry results
     const withInq = S.tasks.filter((t) => inqFor(t.id).length > 0).length;
@@ -631,6 +648,7 @@ function render() {
       box('s-late', c.late, 'متأخرة', 'late') +
       box('s-done', c.done, 'مكتملة', 'done');
   }
+  $('stats').classList.toggle('few', isFileBoard());
   syncFilters();
 
   const sel = $('empFilter');
@@ -687,6 +705,7 @@ function renderList() {
     const prog = Math.max(0, Math.min(100, t.progress || 0));
 
     const rec = isRecord();
+    const file = isFileBoard();
 
     let tags = '';
     if (rec) tags = ''; else if (carriedDays > 0) {
@@ -699,8 +718,8 @@ function renderList() {
     let actions = canDone
       ? `<button class="btn ghost sm" data-act="notes" data-id="${t.id}">ملاحظات${t.notesCount ? ` (${t.notesCount})` : ''}</button>`
       : '';
-    // a record carries no percentage, so its card offers no percentage buttons
-    if (!rec && canDone && !movedOn) {
+    // a record or a file carries no percentage, so no percentage buttons
+    if (!rec && !file && canDone && !movedOn) {
       if (prog >= 100) {
         actions += `<button class="btn undo sm" data-act="step" data-id="${t.id}" data-to="90" title="الرجوع خطوة إلى 90%">−10%</button>`;
       } else {
@@ -710,7 +729,7 @@ function renderList() {
       }
     }
     if (S.isManager) {
-      if (!rec && !t.done && !movedOn) {
+      if (!rec && !file && !t.done && !movedOn) {
         actions += `<button class="btn ghost sm" data-act="plusday" data-id="${t.id}" title="تأجيل الموعد النهائي يومًا واحدًا">+ يوم</button>`;
       }
       actions += `<button class="btn link sm" data-act="edit" data-id="${t.id}">تعديل</button>`;
@@ -718,7 +737,7 @@ function renderList() {
     }
 
     // نماذج 8: each number sits on its own line with a copy button beside it
-    const nums = BOARD === 'nile_forms80'
+    const nums = rec
       ? `<div class="nums">${NUM_FIELDS.map(([key, label]) => {
           const v = String(t[key] || '').trim();
           return `<div class="num-row">
@@ -731,6 +750,13 @@ function renderList() {
         }).join('')}</div>`
       : '';
     const inquiry = rec ? inqBlock(t) : '';
+    // where the file physically is: red at the office, green at the council
+    const places = file
+      ? `<div class="places">
+          <button type="button" class="btn place office${t.place === 'office' ? ' on' : ''}" data-act="place" data-place="office" data-id="${t.id}" aria-pressed="${t.place === 'office'}">مكتب</button>
+          <button type="button" class="btn place council${t.place === 'council' ? ' on' : ''}" data-act="place" data-place="council" data-id="${t.id}" aria-pressed="${t.place === 'council'}">مجلس</button>
+        </div>`
+      : '';
 
     // every تصالح file carries its three papers at the foot of the card
     const papers = BOARD === 'cases'
@@ -747,26 +773,28 @@ function renderList() {
           </${tag}>`;
         }).join('')}</div>`
       : '';
-    return `<article class="card ${rec ? 'st-record' : 'st-' + st}">
+    const cardClass = rec ? 'st-record' : file ? (t.place === 'office' ? 'st-file-office' : t.place === 'council' ? 'st-file-council' : 'st-file') : 'st-' + st;
+    return `<article class="card ${cardClass}">
       <div class="card-body">
         <div class="card-main">
           <div class="card-head">
             <h3>${esc(t.title)}</h3>
-            ${rec ? '' : `<span class="badge">${statusText(t)}</span>`}
+            ${rec || file ? '' : `<span class="badge">${statusText(t)}</span>`}
             ${tags}
           </div>
-          ${rec ? '' : details}
+          ${rec || file ? '' : details}
           ${nums}
+          ${places}
           ${inquiry}
-          ${rec ? '' : `<p class="hintline">${esc(hintText(t))}</p>`}
-          ${rec ? '' : `<div class="prog" title="نسبة الإنجاز ${prog}%">
+          ${rec || file ? '' : `<p class="hintline">${esc(hintText(t))}</p>`}
+          ${rec || file ? '' : `<div class="prog" title="نسبة الإنجاز ${prog}%">
             <span class="prog-track"><i style="width:${prog}%"></i></span>
             <b class="prog-num">${prog}%</b>
           </div>`}
         </div>
         <div class="emp-box role-${role}">
           <div class="emp-top"><i class="emp-ava" aria-hidden="true">${esc((t.assignee || '؟').trim().charAt(0))}</i><b class="emp-name">${esc(t.assignee)}</b></div>
-          <div class="emp-dates">${rec ? 'سُجّل في ' + fmtDate(t.day) : rangeText(t)}</div>
+          <div class="emp-dates">${rec ? 'سُجّل في ' + fmtDate(t.day) : file ? 'أُضيف في ' + fmtDate(t.day) : rangeText(t)}</div>
         </div>
       </div>
       ${actions ? `<div class="card-actions">${actions}</div>` : ''}
@@ -945,6 +973,7 @@ async function submitTask(e) {
   const wasEdit = !!editingTaskId;
   const progressVal = Number($('fProgress').value || 0);
   const rec = isRecord();
+  const simple = isSimple();
   const body = {
     assigneeId: $('fAssignee').value,
     title: $('fTitle').value.trim(),
@@ -957,7 +986,7 @@ async function submitTask(e) {
   if (rec) {
     // a record is dated the day he enters it: no dates, no details, no percentage
     NUM_FIELDS.forEach(([key]) => { body[key] = $(numInputId(key)).value.trim(); });
-  } else {
+  } else if (!simple) {
     body.start = $('fStart').value;
     body.end = $('fEnd').value;
     body.details = $('fDetails').value.trim();
@@ -966,13 +995,13 @@ async function submitTask(e) {
     // an edit only sends the percentage when he actually changed it, so saving
     // a title cannot undo a percentage someone else moved meanwhile
     if (formBase) body.rev = formBase.rev;
-    if (!rec && (!formBase || progressVal !== formBase.progress)) body.progress = progressVal;
-  } else if (!rec) {
+    if (!simple && (!formBase || progressVal !== formBase.progress)) body.progress = progressVal;
+  } else if (!simple) {
     body.progress = progressVal;
   }
   if (!body.assigneeId) return taskError('اختر الموظف المسؤول');
   if (!body.title) return taskError(B().titleRequired);
-  if (!rec) {
+  if (!simple) {
     if (!body.start || !body.end) return taskError('حدّد تاريخ البداية وتاريخ النهاية');
     if (body.end < body.start) return taskError('يجب أن يكون تاريخ النهاية بعد تاريخ البداية');
   }
@@ -1482,6 +1511,20 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
     if (act === 'notes') { openNotes(id); return; }
+    if (act === 'place') {
+      const place = b.dataset.place;
+      if (t.place === place) return;
+      await withBusy(b, async () => {
+        try {
+          await api('POST', `/api/tasks/${id}/place`, { place });
+          await loadState(true);
+          toast(place === 'office' ? 'الملف في المكتب' : 'الملف في المجلس');
+        } catch (err) {
+          toast(err.message || 'مكان الملف لم يتغير');
+        }
+      });
+      return;
+    }
     if (act === 'portal') {
       // one tap: the server asks the portal with this record's own numbers and
       // writes the answer into the history; a refusal writes nothing

@@ -81,6 +81,7 @@ ALTER TABLE tasks ADD COLUMN IF NOT EXISTS tx_no TEXT NOT NULL DEFAULT '';
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS national_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT '';
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS inquiry TEXT NOT NULL DEFAULT '';
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS place TEXT NOT NULL DEFAULT '';
 `
 
 const caseStagesSchemaSQL = `
@@ -227,7 +228,7 @@ const taskColumns = `id,assignee_id,assignee,title,details,
 	to_char(start_date,'YYYY-MM-DD'),to_char(end_date,'YYYY-MM-DD'),
 	to_char(day,'YYYY-MM-DD'),to_char(current_day,'YYYY-MM-DD'),COALESCE(to_char(done_day,'YYYY-MM-DD'),''),
 	done,created_at,updated_at,created_by,board,progress,rev,stage_plant,stage_council,stage_track,
-	tx_no,national_id,phone,inquiry`
+	tx_no,national_id,phone,inquiry,place`
 
 func scanTask(sc interface{ Scan(...any) error }) (Task, error) {
 	var t Task
@@ -235,7 +236,7 @@ func scanTask(sc interface{ Scan(...any) error }) (Task, error) {
 		&t.Start, &t.End, &t.Day, &t.CurrentDay, &t.DoneAt,
 		&t.Done, &t.CreatedAt, &t.UpdatedAt, &t.CreatedBy, &t.Board, &t.Progress, &t.Rev,
 		&t.Plant, &t.Council, &t.Track,
-		&t.TxNo, &t.NationalID, &t.Phone, &t.Inquiry)
+		&t.TxNo, &t.NationalID, &t.Phone, &t.Inquiry, &t.Place)
 	return t, err
 }
 
@@ -264,12 +265,12 @@ func (s *pgStore) CreateTask(t Task) (Task, error) {
 			return existing, nil
 		}
 	}
-	row := s.db.QueryRow(`INSERT INTO tasks (id,assignee_id,assignee,title,details,start_date,end_date,day,current_day,done,created_at,updated_at,created_by,board,progress,op_id,tx_no,national_id,phone,inquiry)
-		VALUES ($1,$2,$3,$4,$5,$6::date,$7::date,$8::date,$9::date,$10,$11,$12,$13,$14,$15,NULLIF($16,''),$17,$18,$19,$20)
+	row := s.db.QueryRow(`INSERT INTO tasks (id,assignee_id,assignee,title,details,start_date,end_date,day,current_day,done,created_at,updated_at,created_by,board,progress,op_id,tx_no,national_id,phone,inquiry,place)
+		VALUES ($1,$2,$3,$4,$5,$6::date,$7::date,$8::date,$9::date,$10,$11,$12,$13,$14,$15,NULLIF($16,''),$17,$18,$19,$20,$21)
 		RETURNING `+taskColumns,
 		t.ID, t.AssigneeID, t.Assignee, t.Title, t.Details, t.Start, t.End,
 		t.Day, t.CurrentDay, t.Done, t.CreatedAt, t.UpdatedAt, t.CreatedBy, t.Board, t.Progress, t.OpID,
-		t.TxNo, t.NationalID, t.Phone, t.Inquiry)
+		t.TxNo, t.NationalID, t.Phone, t.Inquiry, t.Place)
 	saved, err := scanTask(row)
 	if err != nil && t.OpID != "" && isUniqueViolation(err) {
 		// two retries of the same attempt arrived together: the other one won
@@ -289,10 +290,10 @@ func (s *pgStore) taskByOpID(opID string) (Task, error) {
 func (s *pgStore) UpdateTask(in Task, expectRev int) (Task, error) {
 	row := s.db.QueryRow(`UPDATE tasks SET assignee_id=$2, assignee=$3, title=$4, details=$5,
 		start_date=$6::date, end_date=$7::date, updated_at=$8, progress=$9, rev=rev+1,
-		tx_no=$11, national_id=$12, phone=$13, inquiry=$14
+		tx_no=$11, national_id=$12, phone=$13, inquiry=$14, place=$15
 		WHERE id=$1 AND ($10 < 0 OR rev=$10) RETURNING `+taskColumns,
 		in.ID, in.AssigneeID, in.Assignee, in.Title, in.Details, in.Start, in.End, in.UpdatedAt, in.Progress, expectRev,
-		in.TxNo, in.NationalID, in.Phone, in.Inquiry)
+		in.TxNo, in.NationalID, in.Phone, in.Inquiry, in.Place)
 	t, err := scanTask(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Task{}, s.staleOrMissing(in.ID)
@@ -395,12 +396,23 @@ func (s *pgStore) ExtendEnd(id, fromEnd, day string) (Task, error) {
 
 func (s *pgStore) CarryOver(today string) (int, error) {
 	res, err := s.db.Exec(`UPDATE tasks SET current_day=$1::date, updated_at=now()
-		WHERE done = false AND current_day < $1::date AND board <> $2`, today, BoardNileForms80)
+		WHERE done = false AND current_day < $1::date
+		  AND board NOT IN ($2,$3,$4,$5)`,
+		today, BoardNileForms80, BoardNileImportant, BoardNileReady, BoardNileApproved)
 	if err != nil {
 		return 0, err
 	}
 	n, _ := res.RowsAffected()
 	return int(n), nil
+}
+
+func (s *pgStore) SetPlace(id, place string) (Task, error) {
+	row := s.db.QueryRow(`UPDATE tasks SET place=$2, updated_at=now() WHERE id=$1 RETURNING `+taskColumns, id, place)
+	t, err := scanTask(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Task{}, errNotFound
+	}
+	return t, err
 }
 
 func (s *pgStore) DeleteTask(id string) error {

@@ -373,7 +373,7 @@ func (s *fileStore) CarryOver(today string) (int, error) {
 	moved := 0
 	for i := range s.data.Tasks {
 		t := &s.data.Tasks[i]
-		if t.Board == BoardNileForms80 {
+		if isSimpleBoard(t.Board) {
 			continue // a record keeps its own day
 		}
 		if !t.Done && t.CurrentDay < today {
@@ -386,6 +386,19 @@ func (s *fileStore) CarryOver(today string) (int, error) {
 		return 0, nil
 	}
 	return moved, s.saveLocked()
+}
+
+func (s *fileStore) SetPlace(id, place string) (Task, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.data.Tasks {
+		if s.data.Tasks[i].ID == id {
+			s.data.Tasks[i].Place = place
+			s.data.Tasks[i].UpdatedAt = time.Now()
+			return s.data.Tasks[i], s.saveLocked()
+		}
+	}
+	return Task{}, errNotFound
 }
 
 func (s *fileStore) DeleteTask(id string) error {

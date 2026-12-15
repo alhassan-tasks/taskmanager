@@ -385,6 +385,49 @@ func (in taskInput) task() Task {
 	}
 }
 
+// handleTaskPlace moves a مكتب النيل file between the office and the council.
+// One tap, and the card shows where it is.
+func (a *app) handleTaskPlace(w http.ResponseWriter, r *http.Request) {
+	me, ok := a.requireUser(w, r)
+	if !ok {
+		return
+	}
+	t, err := a.findTask(r.PathValue("id"))
+	if errors.Is(err, errNotFound) {
+		fail(w, http.StatusNotFound, "الملف غير موجود")
+		return
+	}
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "حدثت مشكلة في قاعدة البيانات")
+		return
+	}
+	if !isFileBoard(taskBoard(*t)) {
+		fail(w, http.StatusBadRequest, "مكان الملف خاص بأقسام مكتب النيل")
+		return
+	}
+	if me.Role != RoleManager && t.AssigneeID != me.ID {
+		fail(w, http.StatusForbidden, "هذا الملف ليس مسندًا إليك")
+		return
+	}
+	var in struct {
+		Place string `json:"place"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	place := strings.TrimSpace(in.Place)
+	if place != "office" && place != "council" {
+		fail(w, http.StatusBadRequest, "مكان الملف لازم يكون المكتب أو المجلس")
+		return
+	}
+	saved, err := a.store.SetPlace(t.ID, place)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "تعذّر حفظ مكان الملف")
+		return
+	}
+	writeJSON(w, http.StatusOK, saved)
+}
+
 func (a *app) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 	me, ok := a.requireManager(w, r)
 	if !ok {
@@ -396,9 +439,9 @@ func (a *app) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 	}
 	form := in.task()
 	cleanTask(&form)
-	records := taskBoard(form) == BoardNileForms80
+	records := isSimpleBoard(taskBoard(form))
 	if records {
-		// a نماذج 8 record is dated the day it is entered: no start, no end,
+		// a record or a file is dated the day it is entered: no start, no end,
 		// no percentage, so the page it lands on is the day he typed it
 		day := form.Day
 		if !validDay(day) {
@@ -467,7 +510,7 @@ func (a *app) handleUpdateTask(w http.ResponseWriter, r *http.Request) {
 	}
 	form := in.task()
 	cleanTask(&form)
-	records := taskBoard(form) == BoardNileForms80
+	records := isSimpleBoard(taskBoard(form))
 	if records {
 		// an edit never moves a record to another day and never asks for dates
 		form.Day, form.Start, form.End = cur.Day, cur.Day, cur.Day
@@ -979,12 +1022,12 @@ func main() {
 	mux.HandleFunc("POST /api/tasks/{id}/progress", a.handleProgress)
 	mux.HandleFunc("POST /api/tasks/{id}/extend", a.handleExtend)
 	mux.HandleFunc("POST /api/tasks/{id}/stage", a.handleTaskStage)
+	mux.HandleFunc("POST /api/tasks/{id}/place", a.handleTaskPlace)
 	mux.HandleFunc("DELETE /api/tasks/{id}", a.handleDeleteTask)
 	mux.HandleFunc("GET /api/tasks/{id}/notes", a.handleNotesList)
 	mux.HandleFunc("POST /api/tasks/{id}/notes", a.handleNoteCreate)
 	mux.HandleFunc("DELETE /api/notes/{id}", a.handleNoteDelete)
 	mux.HandleFunc("POST /api/tasks/{id}/inquiries", a.handleInquiryCreate)
-	mux.HandleFunc("POST /api/tasks/{id}/portal-inquiry", a.handlePortalInquiry)
 	mux.HandleFunc("PUT /api/inquiries/{id}", a.handleInquiryUpdate)
 	mux.HandleFunc("DELETE /api/inquiries/{id}", a.handleInquiryDelete)
 	mux.HandleFunc("POST /api/users", a.handleCreateUser)
