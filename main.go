@@ -21,6 +21,7 @@ var webFS embed.FS
 
 type app struct {
 	store  Store
+	jobs   JobStore
 	cairo  *time.Location
 	rl     *rateLimiter
 	secure bool
@@ -312,6 +313,7 @@ func (a *app) handleState(w http.ResponseWriter, r *http.Request) {
 		"users":     people,
 		"tasks":     tasks,
 		"inquiries": inquiries,
+		"jobs":      a.jobsFor(visible),
 		"day":       day,
 		"today":     today,
 		"carried":   moved,
@@ -990,8 +992,23 @@ func main() {
 	}
 	log.Printf("store: %s", store.Kind())
 
+	var jobs JobStore
+	if pg, ok := store.(*pgStore); ok {
+		if _, err := pg.db.Exec(jobsSchemaSQL); err != nil {
+			log.Fatalf("jobs schema: %v", err)
+		}
+		jobs = &pgJobs{db: pg.db}
+	} else {
+		fj, err := newFileJobs(*dataFile + ".jobs.json")
+		if err != nil {
+			log.Fatalf("jobs file: %v", err)
+		}
+		jobs = fj
+	}
+
 	a := &app{
 		store:       store,
+		jobs:        jobs,
 		cairo:       cairo,
 		rl:          newRateLimiter(10, 15*time.Minute),
 		secure:      os.Getenv("COOKIE_SECURE") == "1",
@@ -1023,6 +1040,11 @@ func main() {
 	mux.HandleFunc("POST /api/tasks/{id}/extend", a.handleExtend)
 	mux.HandleFunc("POST /api/tasks/{id}/stage", a.handleTaskStage)
 	mux.HandleFunc("POST /api/tasks/{id}/place", a.handleTaskPlace)
+	mux.HandleFunc("POST /api/tasks/{id}/job", a.handleTaskJobCreate)
+	mux.HandleFunc("GET /api/helper/token", a.handleHelperToken)
+	mux.HandleFunc("POST /api/helper/token", a.handleHelperToken)
+	mux.HandleFunc("POST /api/helper/poll", a.handleHelperPoll)
+	mux.HandleFunc("POST /api/helper/result", a.handleHelperResult)
 	mux.HandleFunc("DELETE /api/tasks/{id}", a.handleDeleteTask)
 	mux.HandleFunc("GET /api/tasks/{id}/notes", a.handleNotesList)
 	mux.HandleFunc("POST /api/tasks/{id}/notes", a.handleNoteCreate)
