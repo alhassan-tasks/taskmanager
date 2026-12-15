@@ -1544,7 +1544,7 @@ document.addEventListener('DOMContentLoaded', () => {
           await api('POST', `/api/tasks/${id}/step`, { step, on });
           await loadState(true);
           const name = step === 'office' ? 'المكتب' : 'المجلس';
-          toast(on ? `اتسجل وصول الملف لـ${name}` : `اتشال تسجيل ${name}`);
+          toast(on ? `اتسجل وصول الملف إلى ${name}` : `اتشال تسجيل ${name}`);
         } catch (err) {
           toast(err.message || 'الخطوة لم تُحفظ');
         }
