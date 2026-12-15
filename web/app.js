@@ -809,7 +809,10 @@ function inqBlock(t) {
   return `<div class="inquiry">
     <div class="inq-head">
       <span class="num-lbl">نتيجة الاستعلام</span>
-      <button type="button" class="btn inq-add" data-act="inq-add" data-id="${esc(t.id)}">+ نتيجة استعلام</button>
+      <span class="inq-btns">
+        <button type="button" class="btn inq-fetch" data-act="portal" data-id="${esc(t.id)}">استعلام</button>
+        <button type="button" class="btn inq-add" data-act="inq-add" data-id="${esc(t.id)}">+ نتيجة استعلام</button>
+      </span>
     </div>
     ${editor}
     <div class="inq-list">${list}</div>
@@ -1479,6 +1482,20 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
     if (act === 'notes') { openNotes(id); return; }
+    if (act === 'portal') {
+      // one tap: the server asks the portal with this record's own numbers and
+      // writes the answer into the history; a refusal writes nothing
+      await withBusy(b, async () => {
+        try {
+          await api('POST', `/api/tasks/${id}/portal-inquiry`, {});
+          await loadState(true);
+          toast('تم جلب نتيجة الاستعلام من البوابة');
+        } catch (err) {
+          toast(err.message || 'الاستعلام لم يتم، ومفيش حاجة اتسجلت');
+        }
+      });
+      return;
+    }
     if (act === 'inq-add') { INQ_EDIT = { taskId: id, id: null, text: '' }; renderList(); focusInq(); return; }
     if (act === 'inq-edit') {
       const q = S.inquiries.find((x) => x.id === b.dataset.inq);

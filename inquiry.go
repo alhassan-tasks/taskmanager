@@ -14,11 +14,14 @@ import (
 )
 
 type Inquiry struct {
-	ID        string    `json:"id"`
-	TaskID    string    `json:"taskId"`
-	Text      string    `json:"text"`
-	Day       string    `json:"day"`
-	Author    string    `json:"author"`
+	ID     string `json:"id"`
+	TaskID string `json:"taskId"`
+	Text   string `json:"text"`
+	Day    string `json:"day"`
+	Author string `json:"author"`
+	// Source says where the text came from: typed by hand, or fetched from the
+	// local-government portal by the استعلام button.
+	Source    string    `json:"source"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 	// OpID marks one save attempt, so a retry after a dropped connection
@@ -35,6 +38,7 @@ CREATE TABLE IF NOT EXISTS task_inquiries (
   text       TEXT NOT NULL,
   day        DATE NOT NULL,
   author     TEXT NOT NULL,
+  source     TEXT NOT NULL DEFAULT 'manual',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   op_id      TEXT
@@ -43,12 +47,19 @@ CREATE UNIQUE INDEX IF NOT EXISTS task_inquiries_op_idx ON task_inquiries(op_id)
 CREATE INDEX IF NOT EXISTS task_inquiries_task_idx ON task_inquiries(task_id);
 `
 
-const inquiryColumns = `id,task_id,text,to_char(day,'YYYY-MM-DD'),author,created_at,updated_at`
+const inquiryColumns = `id,task_id,text,to_char(day,'YYYY-MM-DD'),author,COALESCE(source,'manual'),created_at,updated_at`
 
 func scanInquiry(sc interface{ Scan(...any) error }) (Inquiry, error) {
 	var i Inquiry
-	err := sc.Scan(&i.ID, &i.TaskID, &i.Text, &i.Day, &i.Author, &i.CreatedAt, &i.UpdatedAt)
+	err := sc.Scan(&i.ID, &i.TaskID, &i.Text, &i.Day, &i.Author, &i.Source, &i.CreatedAt, &i.UpdatedAt)
 	return i, err
+}
+
+func sourceOrManual(s string) string {
+	if s == "" {
+		return "manual"
+	}
+	return s
 }
 
 /* ------------------------------ postgres ------------------------------ */
@@ -76,9 +87,9 @@ func (s *pgStore) CreateInquiry(i Inquiry) (Inquiry, error) {
 			return existing, nil
 		}
 	}
-	row := s.db.QueryRow(`INSERT INTO task_inquiries (id,task_id,text,day,author,created_at,updated_at,op_id)
-		VALUES ($1,$2,$3,$4::date,$5,$6,$6,NULLIF($7,'')) RETURNING `+inquiryColumns,
-		i.ID, i.TaskID, i.Text, i.Day, i.Author, i.CreatedAt, i.OpID)
+	row := s.db.QueryRow(`INSERT INTO task_inquiries (id,task_id,text,day,author,source,created_at,updated_at,op_id)
+		VALUES ($1,$2,$3,$4::date,$5,$6,$7,$7,NULLIF($8,'')) RETURNING `+inquiryColumns,
+		i.ID, i.TaskID, i.Text, i.Day, i.Author, sourceOrManual(i.Source), i.CreatedAt, i.OpID)
 	saved, err := scanInquiry(row)
 	if err != nil && i.OpID != "" && isUniqueViolation(err) {
 		return scanInquiry(s.db.QueryRow(`SELECT `+inquiryColumns+` FROM task_inquiries WHERE op_id=$1`, i.OpID))
@@ -134,6 +145,7 @@ func (s *fileStore) CreateInquiry(i Inquiry) (Inquiry, error) {
 			}
 		}
 	}
+	i.Source = sourceOrManual(i.Source)
 	s.data.Inquiries = append(s.data.Inquiries, i)
 	return i, s.saveLocked()
 }
@@ -223,7 +235,7 @@ func (a *app) handleInquiryCreate(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	saved, err := a.store.CreateInquiry(Inquiry{
 		ID: newID(), TaskID: t.ID, Text: text, Day: a.today(),
-		Author: me.Name, CreatedAt: now, UpdatedAt: now, OpID: in.OpID,
+		Author: me.Name, Source: "manual", CreatedAt: now, UpdatedAt: now, OpID: in.OpID,
 	})
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "تعذّر حفظ نتيجة الاستعلام")

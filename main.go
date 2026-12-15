@@ -984,6 +984,7 @@ func main() {
 	mux.HandleFunc("POST /api/tasks/{id}/notes", a.handleNoteCreate)
 	mux.HandleFunc("DELETE /api/notes/{id}", a.handleNoteDelete)
 	mux.HandleFunc("POST /api/tasks/{id}/inquiries", a.handleInquiryCreate)
+	mux.HandleFunc("POST /api/tasks/{id}/portal-inquiry", a.handlePortalInquiry)
 	mux.HandleFunc("PUT /api/inquiries/{id}", a.handleInquiryUpdate)
 	mux.HandleFunc("DELETE /api/inquiries/{id}", a.handleInquiryDelete)
 	mux.HandleFunc("POST /api/users", a.handleCreateUser)

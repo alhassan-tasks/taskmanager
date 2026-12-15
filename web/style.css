@@ -700,6 +700,11 @@ button.stage.off:hover{box-shadow:0 6px 16px rgba(224,0,0,.36)}
 .btn.copy.done{background:#0a8f2f;border-color:#0a8f2f;color:#fff}
 .inquiry{margin-top:10px;background:#fffdf4;border:1px solid #efe2bd;border-radius:12px;padding:9px 11px 11px}
 .inq-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:7px}
+.inq-btns{display:flex;gap:6px;flex-wrap:wrap}
+.btn.inq-fetch{padding:6px 14px;font-size:12.5px;border-radius:9px;background:#0f766e;border-color:#0f766e;color:#fff;font-weight:800}
+.btn.inq-fetch:hover{background:#115e59}
+.inq-item.from-portal{border-color:#b7ded9;background:#f4fdfb}
+.inq-item.from-portal .inq-date{color:#0f766e;background:#dff5f0}
 .btn.inq-add{padding:6px 12px;font-size:12.5px;border-radius:9px;background:#6d28d9;border-color:#6d28d9;color:#fff;font-weight:800}
 .btn.inq-add:hover{background:#5b21b6}
 .inq-list{display:flex;flex-direction:column;gap:8px}
@@ -786,7 +791,8 @@ button.paper:active{transform:scale(.97)}
 
 @media (max-width:520px){
   .inq-head{flex-direction:column;align-items:stretch;gap:6px}
-  .btn.inq-add{width:auto;justify-content:center}
+  .inq-btns{flex-direction:column}
+  .btn.inq-add,.btn.inq-fetch{width:auto;justify-content:center}
   .num-row{flex-wrap:wrap;gap:4px 8px}
   .num-lbl{flex:1 0 100%}
   .num-val{font-size:14.5px}
