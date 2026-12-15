@@ -35,11 +35,16 @@ const (
 var errNoJob = errors.New("لا يوجد طلب استعلام بهذا الرقم")
 
 type Job struct {
-	ID         string    `json:"id"`
-	TaskID     string    `json:"taskId"`
-	Title      string    `json:"title"`
-	TxNo       string    `json:"txNo"`
-	NationalID string    `json:"nationalId"`
+	ID     string `json:"id"`
+	TaskID string `json:"taskId"`
+	// what the office program needs and nothing else: the two numbers the portal
+	// asks for. The client's name never leaves the record.
+	TxNo       string `json:"txNo"`
+	ServiceNo  string `json:"serviceNo"`
+	NationalID string `json:"nationalId"`
+	// UsedService is what the office program actually sent as رقم الخدمة, so a
+	// wrong match shows on the card instead of passing silently.
+	UsedService string `json:"usedService"`
 	Status     string    `json:"status"`
 	Result     string    `json:"result"`
 	Error      string    `json:"error"`
@@ -56,7 +61,7 @@ type JobStore interface {
 	JobByID(id string) (Job, error)
 	PendingJobs(now time.Time, limit int) ([]Job, error)
 	ClaimJob(id string, now time.Time) (Job, error)
-	FinishJob(id, status, result, errText string, now time.Time) (Job, error)
+	FinishJob(id, status, result, errText, used string, now time.Time) (Job, error)
 	LatestByTask() (map[string]Job, error)
 	ExpireStale(now time.Time) (int, error)
 	GetToken() (string, error)
@@ -76,8 +81,8 @@ func newJob(t Task) Job {
 	return Job{
 		ID:         newID(),
 		TaskID:     t.ID,
-		Title:      t.Title,
 		TxNo:       t.TxNo,
+		ServiceNo:  t.ServiceNo,
 		NationalID: t.NationalID,
 		Status:     jobPending,
 		CreatedAt:  now,
@@ -91,9 +96,10 @@ const jobsSchemaSQL = `
 CREATE TABLE IF NOT EXISTS inquiry_jobs (
   id          TEXT PRIMARY KEY,
   task_id     TEXT NOT NULL,
-  title       TEXT NOT NULL DEFAULT '',
   tx_no       TEXT NOT NULL DEFAULT '',
+  service_no  TEXT NOT NULL DEFAULT '',
   national_id TEXT NOT NULL DEFAULT '',
+  used_service TEXT NOT NULL DEFAULT '',
   status      TEXT NOT NULL DEFAULT 'pending',
   result      TEXT NOT NULL DEFAULT '',
   err_text    TEXT NOT NULL DEFAULT '',
@@ -110,17 +116,17 @@ CREATE TABLE IF NOT EXISTS helper_settings (
 
 type pgJobs struct{ db *sql.DB }
 
-const jobColumns = `id,task_id,title,tx_no,national_id,status,result,err_text,created_at,updated_at`
+const jobColumns = `id,task_id,tx_no,service_no,national_id,used_service,status,result,err_text,created_at,updated_at`
 
 func scanJob(sc interface{ Scan(...any) error }) (Job, error) {
 	var j Job
-	err := sc.Scan(&j.ID, &j.TaskID, &j.Title, &j.TxNo, &j.NationalID, &j.Status, &j.Result, &j.Error, &j.CreatedAt, &j.UpdatedAt)
+	err := sc.Scan(&j.ID, &j.TaskID, &j.TxNo, &j.ServiceNo, &j.NationalID, &j.UsedService, &j.Status, &j.Result, &j.Error, &j.CreatedAt, &j.UpdatedAt)
 	return j, err
 }
 
 func (p *pgJobs) CreateJob(j Job) (Job, error) {
-	_, err := p.db.Exec(`INSERT INTO inquiry_jobs (`+jobColumns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-		j.ID, j.TaskID, j.Title, j.TxNo, j.NationalID, j.Status, j.Result, j.Error, j.CreatedAt, j.UpdatedAt)
+	_, err := p.db.Exec(`INSERT INTO inquiry_jobs (`+jobColumns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+		j.ID, j.TaskID, j.TxNo, j.ServiceNo, j.NationalID, j.UsedService, j.Status, j.Result, j.Error, j.CreatedAt, j.UpdatedAt)
 	return j, err
 }
 
@@ -161,9 +167,12 @@ func (p *pgJobs) ClaimJob(id string, now time.Time) (Job, error) {
 	return j, err
 }
 
-func (p *pgJobs) FinishJob(id, status, result, errText string, now time.Time) (Job, error) {
-	row := p.db.QueryRow(`UPDATE inquiry_jobs SET status=$2, result=$3, err_text=$4, updated_at=$5 WHERE id=$1 RETURNING `+jobColumns,
-		id, status, result, errText, now)
+func (p *pgJobs) FinishJob(id, status, result, errText, used string, now time.Time) (Job, error) {
+	// the numbers are only needed while the job waits: once it is finished the
+	// row keeps the outcome and the reason, not the national ID
+	row := p.db.QueryRow(`UPDATE inquiry_jobs SET status=$2, result='', err_text=$3, used_service=$4, updated_at=$5,
+		national_id='', tx_no='', service_no='' WHERE id=$1 RETURNING `+jobColumns,
+		id, status, errText, used, now)
 	j, err := scanJob(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Job{}, errNoJob
@@ -189,7 +198,8 @@ func (p *pgJobs) LatestByTask() (map[string]Job, error) {
 }
 
 func (p *pgJobs) ExpireStale(now time.Time) (int, error) {
-	res, err := p.db.Exec(`UPDATE inquiry_jobs SET status='failed', err_text='انتهت مدة الانتظار', updated_at=$2
+	res, err := p.db.Exec(`UPDATE inquiry_jobs SET status='failed', err_text='انتهت مدة الانتظار', updated_at=$2,
+		national_id='', tx_no='', service_no=''
 		WHERE status IN ('pending','running') AND created_at < $1`, now.Add(-jobTTL), now)
 	if err != nil {
 		return 0, err
@@ -299,7 +309,7 @@ func (f *fileJobs) ClaimJob(id string, now time.Time) (Job, error) {
 	return f.data.Jobs[i], f.save()
 }
 
-func (f *fileJobs) FinishJob(id, status, result, errText string, now time.Time) (Job, error) {
+func (f *fileJobs) FinishJob(id, status, result, errText, used string, now time.Time) (Job, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	i := f.find(id)
@@ -307,8 +317,12 @@ func (f *fileJobs) FinishJob(id, status, result, errText string, now time.Time) 
 		return Job{}, errNoJob
 	}
 	f.data.Jobs[i].Status = status
-	f.data.Jobs[i].Result = result
+	f.data.Jobs[i].Result = ""
 	f.data.Jobs[i].Error = errText
+	f.data.Jobs[i].UsedService = used
+	f.data.Jobs[i].NationalID = ""
+	f.data.Jobs[i].TxNo = ""
+	f.data.Jobs[i].ServiceNo = ""
 	f.data.Jobs[i].UpdatedAt = now
 	return f.data.Jobs[i], f.save()
 }
@@ -334,6 +348,9 @@ func (f *fileJobs) ExpireStale(now time.Time) (int, error) {
 		if j.Waiting() && j.CreatedAt.Before(now.Add(-jobTTL)) {
 			j.Status = jobFailed
 			j.Error = "انتهت مدة الانتظار"
+			j.NationalID = ""
+			j.TxNo = ""
+			j.ServiceNo = ""
 			j.UpdatedAt = now
 			n++
 		}

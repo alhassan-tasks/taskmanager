@@ -221,6 +221,7 @@ const inqFor = (taskId) => S.inquiries.filter((q) => q.taskId === taskId);
 const NUM_FIELDS = [
   ['nationalId', 'الرقم القومي'],
   ['txNo', 'رقم المعاملة'],
+  ['serviceNo', 'رقم الخدمة'],
   ['phone', 'رقم التليفون'],
 ];
 const NILE_BOARDS = ['nile_important', 'nile_ready', 'nile_approved', 'nile_forms80'];
@@ -839,6 +840,21 @@ function inqBlock(t) {
       </div>`).join('')
     : `<p class="inq-empty">لسه مفيش نتيجة استعلام مسجلة على النموذج ده.</p>`;
   const job = (S.jobs || {})[t.id];
+  // the portal asks for «رقم الخدمة» and the national ID, and the record may
+  // hold a different رقم معاملة: the card says which value goes, so a wrong
+  // match is visible before the inquiry runs
+  const svc = String(t.serviceNo || '').trim();
+  const tx = String(t.txNo || '').trim();
+  const willSend = svc || tx;
+  const sendLabel = svc ? 'رقم الخدمة' : 'رقم المعاملة';
+  const nid = String(t.nationalId || '').trim();
+  const maskedNid = nid ? '••••' + nid.slice(-4) : '—';
+  const sendLine = willSend
+    ? `<p class="job-send">هيبعت للبوابة: ${sendLabel} <b dir="ltr">${esc(willSend)}</b> + الرقم القومي <b dir="ltr">${esc(maskedNid)}</b></p>`
+    : `<p class="job-send bad">محتاج رقم الخدمة أو رقم المعاملة والرقم القومي قبل الاستعلام</p>`;
+  const usedLine = job && job.usedService
+    ? `<p class="job-used">آخر استعلام بعت رقم الخدمة <b dir="ltr">${esc(job.usedService)}</b></p>`
+    : '';
   let jobLine = '';
   if (job && (job.status === 'pending' || job.status === 'running')) {
     jobLine = `<p class="job-wait">في انتظار برنامج المكتب… هيروح للبوابة من جهاز المكتب والنتيجة هتنزل هنا لوحدها.</p>`;
@@ -853,7 +869,9 @@ function inqBlock(t) {
         <button type="button" class="btn inq-add" data-act="inq-add" data-id="${esc(t.id)}">+ نتيجة استعلام</button>
       </span>
     </div>
+    ${sendLine}
     ${jobLine}
+    ${usedLine}
     ${editor}
     <div class="inq-list">${list}</div>
   </div>`;
@@ -896,7 +914,9 @@ async function saveInquiry(taskId, inqId, btn) {
 
 /* ------------------------------ task form ------------------------------ */
 function numInputId(key) {
-  return key === 'txNo' ? 'fTxNo' : key === 'nationalId' ? 'fNationalId' : 'fPhone';
+  return key === 'txNo' ? 'fTxNo'
+    : key === 'nationalId' ? 'fNationalId'
+    : key === 'serviceNo' ? 'fServiceNo' : 'fPhone';
 }
 
 /* One tap on a number puts it on the clipboard, then says so in words and on

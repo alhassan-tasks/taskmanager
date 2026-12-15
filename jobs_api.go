@@ -6,6 +6,7 @@ package main
 // here is plain HTTP so the helper can be a tiny Go program with no framework.
 
 import (
+	"crypto/subtle"
 	"errors"
 	"log"
 	"net/http"
@@ -77,6 +78,10 @@ func (a *app) handleHelperPoll(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusServiceUnavailable, "طابور الاستعلام غير مفعّل")
 		return
 	}
+	if a.helperRL != nil && !a.helperRL.allow(clientIP(r)) {
+		fail(w, http.StatusTooManyRequests, "محاولات كثيرة على الطابور")
+		return
+	}
 	if !a.helperTokenOK(r) {
 		fail(w, http.StatusUnauthorized, "التوكن غير صحيح")
 		return
@@ -108,16 +113,20 @@ func (a *app) handleHelperResult(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusServiceUnavailable, "طابور الاستعلام غير مفعّل")
 		return
 	}
+	if a.helperRL != nil && !a.helperRL.allow(clientIP(r)) {
+		fail(w, http.StatusTooManyRequests, "محاولات كثيرة على الطابور")
+		return
+	}
 	if !a.helperTokenOK(r) {
 		fail(w, http.StatusUnauthorized, "التوكن غير صحيح")
 		return
 	}
 	var in struct {
-		JobID  string `json:"jobId"`
-		OK     bool   `json:"ok"`
-		Text   string `json:"text"`
-		Error  string `json:"error"`
-		Silent bool   `json:"silent"`
+		JobID     string `json:"jobId"`
+		OK        bool   `json:"ok"`
+		Text      string `json:"text"`
+		Error     string `json:"error"`
+		UsedService string `json:"usedService"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -150,7 +159,7 @@ func (a *app) handleHelperResult(w http.ResponseWriter, r *http.Request) {
 		if len([]rune(msg)) > jobMaxTextLen {
 			msg = string([]rune(msg)[:jobMaxTextLen])
 		}
-		if _, err := a.jobs.FinishJob(job.ID, jobFailed, "", msg, now); err != nil {
+		if _, err := a.jobs.FinishJob(job.ID, jobFailed, "", msg, in.UsedService, now); err != nil {
 			fail(w, http.StatusInternalServerError, "تعذّر إغلاق طلب الاستعلام")
 			return
 		}
@@ -165,6 +174,18 @@ func (a *app) handleHelperResult(w http.ResponseWriter, r *http.Request) {
 	if len([]rune(text)) > jobMaxTextLen {
 		text = string([]rune(text)[:jobMaxTextLen])
 	}
+	// the answer may only land on the record this job was made for, and only
+	// while that record still exists as a نماذج 8 record
+	task, err := a.findTask(job.TaskID)
+	if errors.Is(err, errNotFound) || (err == nil && taskBoard(*task) != BoardNileForms80) {
+		_, _ = a.jobs.FinishJob(job.ID, jobFailed, "", "الملف صاحب الطلب اتشال أو اتنقل", in.UsedService, now)
+		fail(w, http.StatusConflict, "الملف صاحب الطلب اتشال أو اتنقل")
+		return
+	}
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "تعذّر قراءة الملف")
+		return
+	}
 	// the answer lands on the record as a normal, dated نتيجة استعلام entry
 	entry, err := a.store.CreateInquiry(Inquiry{
 		TaskID: job.TaskID,
@@ -178,7 +199,7 @@ func (a *app) handleHelperResult(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, "تعذّر حفظ نتيجة الاستعلام في الملف")
 		return
 	}
-	if _, err := a.jobs.FinishJob(job.ID, jobDone, text, "", now); err != nil {
+	if _, err := a.jobs.FinishJob(job.ID, jobDone, text, "", in.UsedService, now); err != nil {
 		log.Printf("finish job: %v", err)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"saved": true, "inquiry": entry})
@@ -224,7 +245,10 @@ func (a *app) helperTokenOK(r *http.Request) bool {
 	if got == "" {
 		got = strings.TrimSpace(r.URL.Query().Get("token"))
 	}
-	return got != "" && got == want
+	if got == "" || len(got) != len(want) {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
 }
 
 // jobsFor hands the page the latest job of each visible record, so a card can

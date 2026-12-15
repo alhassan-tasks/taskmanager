@@ -719,6 +719,9 @@ button.stage.off:hover{box-shadow:0 6px 16px rgba(224,0,0,.36)}
 .inq-acts .btn.sm{padding:3px 8px;font-size:12px;border-radius:8px}
 .inq-text{margin:0;font-size:14px;line-height:1.7;color:var(--ink);white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere}
 .inq-empty{margin:0;font-size:13px;color:#9aa4b2}
+.job-send{margin:0 0 7px;font-size:12.5px;color:#4a5a6a;background:#f4f7fb;border:1px solid #e2e9f1;border-radius:9px;padding:6px 9px}
+.job-send.bad{color:#b23b3b;background:#fdf1f1;border-color:#f0cdcd;font-weight:700}
+.job-used{margin:0 0 7px;font-size:12.5px;color:#0f766e}
 .job-wait{margin:0 0 8px;font-size:13px;font-weight:700;color:#0f766e;background:#e9faf6;border:1px solid #bfe9e1;border-radius:9px;padding:7px 10px}
 .job-err{margin:0 0 8px;font-size:13px;font-weight:700;color:#b23b3b;background:#fdf1f1;border:1px solid #f0cdcd;border-radius:9px;padding:7px 10px}
 .inq-form{margin:0 0 9px;background:#fff;border:1px solid #d9c7f5;border-radius:11px;padding:8px 10px}

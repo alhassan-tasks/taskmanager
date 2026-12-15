@@ -76,6 +76,10 @@ type Task struct {
 	// نماذج 8 carries the client's three numbers next to his name. They live
 	// in their own columns so each one can be copied on its own.
 	TxNo       string `json:"txNo"`
+	// ServiceNo is the number the portal calls «رقم الخدمة». It is not always
+	// the same as رقم المعاملة, so it is its own field: when it is filled it is
+	// what the office program sends, and the card says so before anything goes.
+	ServiceNo  string `json:"serviceNo"`
 	NationalID string `json:"nationalId"`
 	Phone      string `json:"phone"`
 	// A ملف has two steps, each a switch of its own: مكتب is green once the file
@@ -276,6 +280,9 @@ func validateTask(t *Task) string {
 	}
 	if t.End < t.Start {
 		return "يجب أن يكون تاريخ النهاية بعد تاريخ البداية"
+	}
+	if t.ServiceNo != "" && !plainRef(t.ServiceNo) {
+		return "رقم الخدمة يكون أرقام أو حروف إنجليزية فقط"
 	}
 	if t.Board == BoardNileForms80 {
 		if !plainRef(t.TxNo) {

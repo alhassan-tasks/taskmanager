@@ -31,6 +31,9 @@ type app struct {
 	attRL       *rateLimiter // marks per address on the attendance screen
 	probeGlobal *rateLimiter
 	probeSem    chan struct{}
+	// helperRL caps the office program's calls per address, so a wrong token
+	// cannot be guessed at speed
+	helperRL *rateLimiter
 }
 
 // logWriter remembers the status code and the Arabic error message a handler
@@ -366,6 +369,7 @@ type taskInput struct {
 	Day        string `json:"day"`
 	Board      string `json:"board"`
 	TxNo       string `json:"txNo"`
+	ServiceNo  string `json:"serviceNo"`
 	NationalID string `json:"nationalId"`
 	Phone      string `json:"phone"`
 	Inquiry    string `json:"inquiry"`
@@ -383,7 +387,7 @@ func (in taskInput) task() Task {
 	return Task{
 		AssigneeID: in.AssigneeID, Title: in.Title, Details: in.Details,
 		Start: in.Start, End: in.End, Day: in.Day, Board: in.Board,
-		TxNo: in.TxNo, NationalID: in.NationalID, Phone: in.Phone, Inquiry: in.Inquiry,
+		TxNo: in.TxNo, ServiceNo: in.ServiceNo, NationalID: in.NationalID, Phone: in.Phone, Inquiry: in.Inquiry,
 	}
 }
 
@@ -474,7 +478,7 @@ func (a *app) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		ID: newID(), Board: taskBoard(form), AssigneeID: assignee.ID, Assignee: assignee.Name,
 		Title: form.Title, Details: form.Details, Start: form.Start, End: form.End,
 		Day: day, CurrentDay: day, Progress: progress,
-		TxNo: form.TxNo, NationalID: form.NationalID, Phone: form.Phone, Inquiry: form.Inquiry,
+		TxNo: form.TxNo, ServiceNo: form.ServiceNo, NationalID: form.NationalID, Phone: form.Phone, Inquiry: form.Inquiry,
 		CreatedAt: now, UpdatedAt: now, CreatedBy: me.ID, OpID: in.OpID,
 	}
 	saved, err := a.store.CreateTask(t)
@@ -537,6 +541,7 @@ func (a *app) handleUpdateTask(w http.ResponseWriter, r *http.Request) {
 	// does not carry them can never blank a number he already saved
 	if taskBoard(form) == BoardNileForms80 {
 		cur.TxNo = form.TxNo
+		cur.ServiceNo = form.ServiceNo
 		cur.NationalID = form.NationalID
 		cur.Phone = form.Phone
 		cur.Inquiry = form.Inquiry
@@ -1017,6 +1022,7 @@ func main() {
 		attRL:       newRateLimiter(60, 10*time.Minute),
 		probeGlobal: newRateLimiter(90, time.Minute),
 		probeSem:    make(chan struct{}, 4),
+		helperRL:    newRateLimiter(120, time.Minute),
 	}
 
 	mux := http.NewServeMux()
