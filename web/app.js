@@ -108,7 +108,76 @@ const BOARDS = {
     willAdd: 'سيُضاف التقنين إلى صفحة',
     added: 'تمت إضافة التقنين',
   },
+  /* مكتب النيل: the office's client files. Same card, same notes, same
+     progress and dates as a task; only the words say ملف instead of مهمة. */
+  nile_important: {
+    title: 'مكتب النيل — الملفات الهامة',
+    sub: 'ملفات العملاء اللي محتاجة متابعة قريبة، بنفس بطاقة المهمة.',
+    newBtn: 'ملف جديد',
+    listHead: 'الملفات الهامة',
+    todayTile: 'ملفات اليوم',
+    search: 'ابحث باسم العميل أو التفاصيل…',
+    unit: 'ملف',
+    emptyTitle: 'لا توجد ملفات في هذا اليوم',
+    emptyHint: 'اضغط «ملف جديد» لإضافة أول ملف.',
+    emptyHintEmployee: 'لم يضف المدير ملفات لهذا اليوم بعد.',
+    newTitle: 'ملف جديد',
+    editTitle: 'تعديل الملف',
+    saveBtn: 'حفظ الملف',
+    titleLabel: 'اسم العميل',
+    titlePlaceholder: 'مثال: محمد أحمد عبد الله',
+    detailsLabel: 'تفاصيل الملف',
+    titleRequired: 'أدخل اسم العميل',
+    addedOn: 'أُضيف الملف بتاريخ',
+    willAdd: 'سيُضاف الملف إلى صفحة',
+    added: 'تمت إضافة الملف',
+  },
+  nile_ready: {
+    title: 'مكتب النيل — الجاهزة للاعتماد',
+    sub: 'ملفات خلصت وباقي اعتمادها.',
+    newBtn: 'ملف جديد',
+    listHead: 'الملفات الجاهزة للاعتماد',
+    todayTile: 'ملفات اليوم',
+    search: 'ابحث باسم العميل أو التفاصيل…',
+    unit: 'ملف',
+    emptyTitle: 'لا توجد ملفات في هذا اليوم',
+    emptyHint: 'اضغط «ملف جديد» لإضافة أول ملف.',
+    emptyHintEmployee: 'لم يضف المدير ملفات لهذا اليوم بعد.',
+    newTitle: 'ملف جديد',
+    editTitle: 'تعديل الملف',
+    saveBtn: 'حفظ الملف',
+    titleLabel: 'اسم العميل',
+    titlePlaceholder: 'مثال: محمد أحمد عبد الله',
+    detailsLabel: 'تفاصيل الملف',
+    titleRequired: 'أدخل اسم العميل',
+    addedOn: 'أُضيف الملف بتاريخ',
+    willAdd: 'سيُضاف الملف إلى صفحة',
+    added: 'تمت إضافة الملف',
+  },
+  nile_approved: {
+    title: 'مكتب النيل — الملفات المعتمدة',
+    sub: 'ملفات اتاعتمدت وخلصت.',
+    newBtn: 'ملف جديد',
+    listHead: 'الملفات المعتمدة',
+    todayTile: 'ملفات اليوم',
+    search: 'ابحث باسم العميل أو التفاصيل…',
+    unit: 'ملف',
+    emptyTitle: 'لا توجد ملفات في هذا اليوم',
+    emptyHint: 'اضغط «ملف جديد» لإضافة أول ملف.',
+    emptyHintEmployee: 'لم يضف المدير ملفات لهذا اليوم بعد.',
+    newTitle: 'ملف جديد',
+    editTitle: 'تعديل الملف',
+    saveBtn: 'حفظ الملف',
+    titleLabel: 'اسم العميل',
+    titlePlaceholder: 'مثال: محمد أحمد عبد الله',
+    detailsLabel: 'تفاصيل الملف',
+    titleRequired: 'أدخل اسم العميل',
+    addedOn: 'أُضيف الملف بتاريخ',
+    willAdd: 'سيُضاف الملف إلى صفحة',
+    added: 'تمت إضافة الملف',
+  },
 };
+const NILE_BOARDS = ['nile_important', 'nile_ready', 'nile_approved'];
 const B = () => BOARDS[BOARD];
 
 const $ = (id) => document.getElementById(id);
@@ -278,7 +347,7 @@ async function withBusy(btn, fn) {
 /* ------------------------------ views ------------------------------ */
 function show(id) {
   const bt = document.getElementById('boot'); if (bt) bt.remove();
-  ['view-setup', 'view-login', 'view-app', 'view-report', 'view-tracking'].forEach((v) => { $(v).hidden = v !== id; });
+  ['view-setup', 'view-login', 'view-app', 'view-report', 'view-tracking', 'view-nile'].forEach((v) => { $(v).hidden = v !== id; });
 }
 
 /* Both boards share one page: only the words and the list underneath change. */
@@ -293,8 +362,10 @@ function applyBoardLabels() {
   $('fTitle').placeholder = b.titlePlaceholder;
   $('fDetailsLabel').textContent = b.detailsLabel;
   document.querySelectorAll('.tab[data-tab]').forEach((x) => {
-    x.classList.toggle('is-on', x.dataset.tab === BOARD);
+    const on = NILE_BOARDS.includes(BOARD) ? x.dataset.tab === 'nile' : x.dataset.tab === BOARD;
+    x.classList.toggle('is-on', on);
   });
+  $('btnNileBack').hidden = !NILE_BOARDS.includes(BOARD);
 }
 
 async function switchBoard(board) {
@@ -306,6 +377,46 @@ async function switchBoard(board) {
   show('view-app');
   await loadState(true);
   startPolling();
+}
+
+/* ------------------------------ مكتب النيل ------------------------------ */
+/* The main icon opens three icons, and each one is an ordinary board. The
+   counts on them come from /api/nile so the landing needs one request. */
+const NILE_ICONS = {
+  nile_important: '<path d="M12 3 4 7v13h16V7z"/><path d="M9 20v-6h6v6"/>',
+  nile_ready: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9.5 14.5l2 2 3.5-4"/>',
+  nile_approved: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9.5"/>',
+};
+
+function openNile() {
+  stopPolling();
+  show('view-nile');
+  document.querySelectorAll('.tab[data-tab]').forEach((x) => {
+    x.classList.toggle('is-on', x.dataset.tab === 'nile');
+  });
+  loadNile();
+}
+
+async function loadNile() {
+  const box = $('nileGrid');
+  try {
+    const data = await api('GET', '/api/nile');
+    const rows = data.boards || [];
+    box.innerHTML = rows.map((b) => {
+      const bits = [`${b.total} ${b.total === 1 ? 'ملف' : 'ملفات'}`];
+      if (b.active) bits.push(`${b.active} قيد التنفيذ`);
+      else if (b.done) bits.push(`${b.done} مكتملة`);
+      return `<button class="nile-card" data-nile="${esc(b.board)}" type="button">
+        <span class="nile-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${NILE_ICONS[b.board] || ''}</svg></span>
+        <b>${esc(b.title)}</b>
+        <span class="nile-count">${bits.join(' · ')}</span>
+        ${b.late ? `<span class="nile-late">${b.late} متأخرة</span>` : ''}
+      </button>`;
+    }).join('');
+  } catch (e) {
+    box.innerHTML = `<div class="empty"><h3>تعذّر فتح مكتب النيل</h3><p>${esc(e.message)}</p>
+      <button class="btn primary" onclick="openNile()">حاول تاني</button></div>`;
+  }
 }
 
 async function boot() {
@@ -1227,11 +1338,18 @@ document.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => {
     const t = b.dataset.tab;
     if (t === 'tracking') openTracking();
+    else if (t === 'nile') openNile();
     else if (t === 'cases') switchBoard('cases');
     else if (t === 'licenses') switchBoard('licenses');
     else if (t === 'legal') switchBoard('legal');
     else switchBoard('tasks');
   }));
+  $('nileGrid').addEventListener('click', (e) => {
+    const card = e.target.closest('button[data-nile]');
+    if (card) switchBoard(card.dataset.nile);
+  });
+  $('btnNileBack').addEventListener('click', openNile);
+  $('nileToTasks').addEventListener('click', () => switchBoard('tasks'));
   $('btnTrNew').addEventListener('click', () => openTr(null));
   $('trClose').addEventListener('click', closeTr);
   $('trCancel').addEventListener('click', closeTr);

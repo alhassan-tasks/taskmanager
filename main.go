@@ -304,7 +304,8 @@ func (a *app) handleState(w http.ResponseWriter, r *http.Request) {
 // column existed belong to the employees' board.
 func taskBoard(t Task) string {
 	switch t.Board {
-	case BoardCases, BoardLicenses, BoardLegal:
+	case BoardCases, BoardLicenses, BoardLegal,
+		BoardNileImportant, BoardNileReady, BoardNileApproved:
 		return t.Board
 	}
 	return BoardTasks
@@ -313,7 +314,8 @@ func taskBoard(t Task) string {
 // boardParam reads ?board=, defaulting to the employees' board.
 func boardParam(r *http.Request) string {
 	switch r.URL.Query().Get("board") {
-	case BoardCases, BoardLicenses, BoardLegal:
+	case BoardCases, BoardLicenses, BoardLegal,
+		BoardNileImportant, BoardNileReady, BoardNileApproved:
 		return r.URL.Query().Get("board")
 	}
 	return BoardTasks
@@ -916,6 +918,7 @@ func main() {
 	mux.HandleFunc("POST /api/logout", a.handleLogout)
 	mux.HandleFunc("GET /api/state", a.handleState)
 	mux.HandleFunc("GET /api/report", a.handleReport)
+	mux.HandleFunc("GET /api/nile", a.handleNileSummary)
 	mux.HandleFunc("POST /api/tasks", a.handleCreateTask)
 	mux.HandleFunc("PUT /api/tasks/{id}", a.handleUpdateTask)
 	mux.HandleFunc("POST /api/tasks/{id}/done", a.handleDone)

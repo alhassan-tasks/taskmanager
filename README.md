@@ -38,6 +38,14 @@ The switcher at the top carries five sections:
 | «التصالحات» | reconciliation files, on a task board of their own |
 | «التراخيص» | licences, on a task board of their own |
 | «التقنين» | legalisation files, on a task board of their own |
+| «مكتب النيل» | the office's client files: one icon that opens three — «الملفات الهامة»، «الملفات الجاهزة للاعتماد»، «الملفات المعتمدة» |
+
+«مكتب النيل» is one entry in the switcher that opens a landing screen with
+three icons, each counting its own list (`/api/nile`); a file is an ordinary
+task row on one of three boards (`nile_important`, `nile_ready`,
+`nile_approved`) with the client's name as the title, so it carries the same
+card, notes, percentage, dates, «+ يوم» and delete as a task. A back button on
+the board returns to the three icons.
 
 «المهام», «التصالحات», «التراخيص» and «التقنين» are the same board: same card,
 same status colours, same notes, same add/edit/delete and «+ يوم». Each keeps a
@@ -192,6 +200,7 @@ store_file.go  JSON-file implementation (local, single server)
 notes.go       task notes: model, store methods, handlers
 keepalive.go   self-ping that keeps the free instance from spinning down
 attendance.go  الحضور: staff, marks, handlers, both stores
+nile.go        مكتب النيل: the counts behind its three icons
 web/attendance/  the attendance app (NILE ATTEND): its own page, CSS, manifest, icons
 web/           the whole UI: index.html, style.css, app.js (no build step)
 ```

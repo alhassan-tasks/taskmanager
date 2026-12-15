@@ -76,6 +76,7 @@
         </div>
       </div>
       <div class="top-actions">
+        <button id="btnNileBack" class="btn ghost-light" hidden>‹ مكتب النيل</button>
         <button id="btnNew" class="btn primary" hidden><span class="plus">+</span> <span id="btnNewLabel">مهمة جديدة</span></button>
         <div class="user-menu">
           <button id="btnUser" class="btn ghost-light" aria-haspopup="menu" aria-expanded="false">
@@ -109,6 +110,10 @@
       <button class="tab" data-tab="legal">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16"/><path d="M6.5 20h11"/><path d="M4.5 8h15"/><path d="M8 8l-3.2 6.2a3.4 3.4 0 0 0 6.4 0z"/><path d="M16 8l-3.2 6.2a3.4 3.4 0 0 0 6.4 0z"/></svg>
         التقنين
+      </button>
+      <button class="tab" data-tab="nile">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V6a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v15"/><path d="M15 10h3a2 2 0 0 1 2 2v9"/><path d="M8 8h3"/><path d="M8 12h3"/><path d="M8 16h3"/><path d="M3 21h18"/></svg>
+        مكتب النيل
       </button>
     </nav>
   <main class="wrap">
@@ -156,6 +161,50 @@
   </footer>
 </div>
 
+<!-- ============ مكتب النيل ============ -->
+<div id="view-nile" hidden>
+  <header class="topbar">
+    <div class="wrap topbar-in">
+      <div class="brand">
+        <div class="logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V6a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v15"/><path d="M15 10h3a2 2 0 0 1 2 2v9"/><path d="M8 8h3"/><path d="M8 12h3"/><path d="M3 21h18"/></svg>
+        </div>
+        <div class="brand-text">
+          <h1>مكتب النيل</h1>
+          <p>ملفات العملاء في ثلاث قوائم: الهامة، الجاهزة للاعتماد، والمعتمدة.</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button class="btn ghost-light" id="nileToTasks">العودة إلى المهام</button>
+      </div>
+    </div>
+  </header>
+  <nav class="tabs wrap" aria-label="الأقسام">
+      <button class="tab" data-tab="tasks">المهام</button>
+      <button class="tab" data-tab="tracking">التتبع الزمني</button>
+      <button class="tab" data-tab="cases">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9.5 14.5l2 2 3.5-4"/></svg>
+        التصالحات
+      </button>
+      <button class="tab" data-tab="licenses">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="9" r="5"/><path d="M9 13.5 8 21l4-2 4 2-1-7.5"/></svg>
+        التراخيص
+      </button>
+      <button class="tab" data-tab="legal">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16"/><path d="M6.5 20h11"/><path d="M4.5 8h15"/><path d="M8 8l-3.2 6.2a3.4 3.4 0 0 0 6.4 0z"/><path d="M16 8l-3.2 6.2a3.4 3.4 0 0 0 6.4 0z"/></svg>
+        التقنين
+      </button>
+      <button class="tab is-on" data-tab="nile">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V6a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v15"/><path d="M15 10h3a2 2 0 0 1 2 2v9"/><path d="M8 8h3"/><path d="M8 12h3"/><path d="M8 16h3"/><path d="M3 21h18"/></svg>
+        مكتب النيل
+      </button>
+  </nav>
+  <main class="wrap">
+    <div class="nile-grid" id="nileGrid"></div>
+    <p class="hint nile-hint">كل ملف بيتسجل باسم العميل ونسبة الإنجاز وتاريخ البداية والنهاية، وبطاقته زي بطاقة المهمة بالظبط: ملاحظات، + يوم، تعديل، وحذف.</p>
+  </main>
+</div>
+
 <!-- ============ time tracking ============ -->
 <div id="view-tracking" hidden>
   <header class="topbar">
@@ -188,6 +237,10 @@
       <button class="tab" data-tab="legal">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16"/><path d="M6.5 20h11"/><path d="M4.5 8h15"/><path d="M8 8l-3.2 6.2a3.4 3.4 0 0 0 6.4 0z"/><path d="M16 8l-3.2 6.2a3.4 3.4 0 0 0 6.4 0z"/></svg>
         التقنين
+      </button>
+      <button class="tab" data-tab="nile">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V6a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v15"/><path d="M15 10h3a2 2 0 0 1 2 2v9"/><path d="M8 8h3"/><path d="M8 12h3"/><path d="M8 16h3"/><path d="M3 21h18"/></svg>
+        مكتب النيل
       </button>
     </nav>
 

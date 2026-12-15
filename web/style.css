@@ -646,8 +646,7 @@ button.stage.off:hover{box-shadow:0 6px 16px rgba(224,0,0,.36)}
      and two wider ones under them */
   .tabs{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
   .tab{justify-content:center;padding:9px 4px;font-size:12px;gap:5px}
-  .tab:nth-child(1),.tab:nth-child(2),.tab:nth-child(3){grid-column:span 2}
-  .tab:nth-child(4),.tab:nth-child(5){grid-column:span 3}
+  /* every pill is the same width: three across, two rows */
   .tab svg{width:14px;height:14px;flex:0 0 14px}
 }
 
@@ -728,3 +727,41 @@ button.paper:active{transform:scale(.97)}
 .card.st-late .prog-track i{background:linear-gradient(90deg,#8d1f1f,#c94a4a)}
 .card.st-late .prog-num{color:#8d1f1f}
 @media(max-width:640px){.prog-track{max-width:none}.prog{margin-top:8px}}
+
+/* ---------- مكتب النيل: one main icon, three file lists ---------- */
+.tab[data-tab="nile"]{--tab:#1d4ed8;--tab-soft:#e9efff;--tab-line:#bfd0fb}
+
+.nile-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:14px}
+.nile-card{--nc:#1d4ed8;
+  display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;
+  background:linear-gradient(180deg,#fff,#f7faff);border:2px solid var(--nc);border-radius:20px;
+  padding:22px 16px 18px;font:inherit;color:var(--ink);cursor:pointer;
+  box-shadow:0 10px 26px -18px rgba(10,22,38,.5);transition:transform .08s,box-shadow .16s}
+.nile-card:hover{box-shadow:0 14px 30px -16px rgba(10,22,38,.5)}
+.nile-card:active{transform:scale(.98)}
+.nile-card[data-nile="nile_ready"]{--nc:#b45309;background:linear-gradient(180deg,#fff,#fff9f2)}
+.nile-card[data-nile="nile_approved"]{--nc:#0f7a58;background:linear-gradient(180deg,#fff,#f4fdf9)}
+.nile-ic{width:64px;height:64px;border-radius:20px;display:grid;place-items:center;
+  background:var(--nc);color:#fff;box-shadow:0 8px 18px -10px var(--nc)}
+.nile-ic svg{width:34px;height:34px}
+.nile-card b{font-size:17px;font-weight:800;color:var(--ink);line-height:1.35}
+.nile-count{font-size:13px;font-weight:700;color:var(--ink-2)}
+.nile-late{font-size:12px;font-weight:800;color:#fff;background:#c33a34;border-radius:999px;padding:3px 11px}
+.nile-hint{margin-top:2px}
+
+@media (max-width:760px){
+  .nile-grid{grid-template-columns:1fr;gap:10px}
+  .nile-card{flex-direction:row;text-align:start;padding:14px 16px;gap:12px;align-items:center}
+  .nile-ic{width:48px;height:48px;flex:0 0 48px;border-radius:15px}
+  .nile-ic svg{width:26px;height:26px}
+  .nile-card b{flex:1;font-size:15.5px}
+  .nile-count{font-size:12px}
+}
+
+/* the tab strip carries six pills now */
+.tabs{flex-wrap:wrap}
+@media (max-width:520px){
+  .tabs{grid-template-columns:repeat(6,1fr)}
+  .tab:nth-child(1),.tab:nth-child(2),.tab:nth-child(3),
+  .tab:nth-child(4),.tab:nth-child(5),.tab:nth-child(6){grid-column:span 2}
+}

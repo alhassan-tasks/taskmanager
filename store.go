@@ -42,6 +42,10 @@ const (
 	BoardCases    = "cases"
 	BoardLicenses = "licenses"
 	BoardLegal    = "legal"
+	// مكتب النيل: the office's client files, three lists of the same board.
+	BoardNileImportant = "nile_important"
+	BoardNileReady     = "nile_ready"
+	BoardNileApproved  = "nile_approved"
 )
 
 type Task struct {
