@@ -1012,6 +1012,24 @@ func main() {
 		jobs = fj
 	}
 
+	if pg, ok := store.(*pgStore); ok {
+		// one read of each shape the app depends on: if a column is missing this
+		// says so at startup instead of surfacing as a 500 in the middle of his work
+		for name, q := range map[string]string{
+			"tasks":     `SELECT ` + taskColumns + ` FROM tasks LIMIT 0`,
+			"inquiries": `SELECT ` + inquiryColumns + ` FROM task_inquiries LIMIT 0`,
+			"jobs":      `SELECT ` + jobColumns + ` FROM inquiry_jobs LIMIT 0`,
+		} {
+			rows, err := pg.db.Query(q)
+			if err != nil {
+				log.Printf("schema check %s: %v", name, err)
+				continue
+			}
+			rows.Close()
+		}
+		log.Printf("schema check done")
+	}
+
 	a := &app{
 		store:       store,
 		jobs:        jobs,

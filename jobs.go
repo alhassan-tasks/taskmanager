@@ -106,6 +106,10 @@ CREATE TABLE IF NOT EXISTS inquiry_jobs (
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE inquiry_jobs ADD COLUMN IF NOT EXISTS service_no TEXT NOT NULL DEFAULT '';
+ALTER TABLE inquiry_jobs ADD COLUMN IF NOT EXISTS used_service TEXT NOT NULL DEFAULT '';
+ALTER TABLE inquiry_jobs ADD COLUMN IF NOT EXISTS result TEXT NOT NULL DEFAULT '';
+ALTER TABLE inquiry_jobs ADD COLUMN IF NOT EXISTS err_text TEXT NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS inquiry_jobs_status_idx ON inquiry_jobs(status, created_at);
 CREATE INDEX IF NOT EXISTS inquiry_jobs_task_idx ON inquiry_jobs(task_id);
 CREATE TABLE IF NOT EXISTS helper_settings (

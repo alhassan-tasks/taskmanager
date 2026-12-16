@@ -43,6 +43,10 @@ CREATE TABLE IF NOT EXISTS task_inquiries (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   op_id      TEXT
 );
+-- a table created before هذه الأعمدة existed must be brought up to date, not
+-- left half-migrated: CREATE TABLE IF NOT EXISTS does nothing to an old table
+ALTER TABLE task_inquiries ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'manual';
+ALTER TABLE task_inquiries ADD COLUMN IF NOT EXISTS op_id TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS task_inquiries_op_idx ON task_inquiries(op_id) WHERE op_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS task_inquiries_task_idx ON task_inquiries(task_id);
 `
