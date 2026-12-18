@@ -13,11 +13,15 @@ import (
 
 // A free Render instance spins down after about fifteen minutes without any
 // inbound traffic, and the next visit then waits ~50 seconds for it to wake.
-// The service pings its own public address well inside that window so it stays
-// up once it has been opened.
+//
+// The free plan gives the whole account 750 instance hours a month, shared with
+// the attendance app. Keeping this one awake around the clock spends nearly the
+// whole pool on its own, so the ping now runs every 45 minutes: the service
+// sleeps between pings and a month costs roughly 240 hours instead of 700. The
+// price is the ~50 second cold start on the first visit after a sleep.
 
 const (
-	keepAliveInterval   = 10 * time.Minute
+	keepAliveInterval   = 45 * time.Minute
 	keepAliveFirstDelay = 20 * time.Second
 	keepAliveTimeout    = 20 * time.Second
 )
@@ -88,8 +92,8 @@ func startKeepAlive() {
 				switch {
 				case last != 1:
 					log.Printf("keepalive: ping ok (%d) %s", code, target)
-				case quiet >= 6:
-					log.Printf("keepalive: %d pings ok in the last hour, last at %s", quiet,
+				case quiet >= 4:
+					log.Printf("keepalive: %d pings ok since the last summary, last at %s", quiet,
 						time.Unix(keepAliveState.last.Load(), 0).UTC().Format("15:04Z"))
 					quiet = 0
 				}
